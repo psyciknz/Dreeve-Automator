@@ -95,13 +95,24 @@ def main():
 
         # ---- markers
         page.goto(base + "/markers")
-        page.wait_for_selector("section.card textarea")
+        page.wait_for_selector("section.card table.marker-table")
         for metric in ("distance", "start_time"):
-            card = page.locator("section.card", has=page.locator(f"h2 code:text-is('{metric}')"))
+            title = {"distance": "Distance", "start_time": "Start Time"}[metric]
+            card = page.locator("section.card", has=page.locator(f"h2:text-is('{title}')"))
             card.get_by_text("Insert example").click()
+            if metric == "distance":
+                card.get_by_text("+ Add distance marker").click()
+                marker = card.locator(".marker-set").nth(1)
+                marker.locator(".marker-set-name").fill("long_run")
+                marker.get_by_text("+ Add range").click()
+                row = marker.locator("tbody tr").first
+                row.locator("input").nth(0).fill("0")
+                row.locator("input").nth(1).fill("10")
+                row.locator("input").nth(2).fill("Trail")
             card.get_by_text("Save", exact=True).click()
             page.wait_for_selector(f".toast:text-is('Saved {metric}')")
         assert set(config()["markers"]) == {"distance", "start_time"}
+        assert set(config()["markers"]["distance"]) == {"category", "long_run"}
         shot("markers")
 
         # ---- templates

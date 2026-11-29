@@ -13,11 +13,12 @@ upstream `configure.py` / `const.py` directly, so **validation is the automator'
 | Templates | Create / edit / duplicate / delete; title and description alternatives; priority; distance / pace / start-time restrictions; click-to-insert placeholders taken from your markers |
 | Route templates | As above plus a **Leaflet map**: click to add route points, drag to move, per-point radius, a default radius for new points, "apply radius to all", blacklist points, place search |
 | Raw JSON | Edit the file directly (API key masked), validate, optional "save even if validation fails" |
-| Run & test | Preview or apply any individual template to one activity URL; run patches the activity title and description |
+| Run & test | Test or apply configured templates to all newly detected eligible activities, or test one selected template against an activity URL |
 
-Enter the activity URL ending in `/activities/activity-<id>`, then use Test or Run on an individual
-template. Test does not patch Dreeve or persist counter increments; Run patches both the activity title and
-description.
+The batch controls scan the five most recent activities and apply the same seen-history and eligibility rules
+as `main.py`. Test previews generated titles/descriptions without patching activities, changing counters, or
+marking activities as seen. Run updates each eligible unseen activity and records scanned activities as seen.
+The individual-template controls remain available for testing a specific template against a URL.
 
 Normal saves are validated by upstream `configure.get_config()` before they touch disk, written atomically, and
 the previous version is kept in `backups/`. Saves carry the file's revision, so a change made elsewhere (hand
@@ -75,14 +76,4 @@ Run the tests: `python -m unittest discover tests`.
   route template with no restriction object would match every run regardless of its points - another reason for the above.
 * A route template with zero points matches everything its restrictions allow; the UI warns rather than blocks.
 * Route points only need to be *passed*, in any order (`all_points_touched`); the map therefore draws no connecting line.
-* `activity.update_activity` currently PATCHes only `name`; the description line is commented out upstream.
-
-## Next phase: Run & test
-
-Planned on top of the vendored `generate.py` / `activity.py`:
-
-1. **Test mode** - fetch an activity, run the rules, show the title/description that *would* be written. Needs care:
-   upstream `get_counter_text` increments and persists counters while rendering, and `get_activities` records
-   activities as seen, so test mode must stub those.
-2. **Run as configured** - process unseen activities exactly like `main.py`.
-3. **Single activity** - by activity id, test or apply.
+* `activity.update_activity` PATCHes both `name` and `description`.

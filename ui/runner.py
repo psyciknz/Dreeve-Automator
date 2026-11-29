@@ -90,3 +90,71 @@ def run_template(
         },
         "proposed": {"title": title, "description": description},
     }
+
+
+def run_all_activities(data: dict, action: str) -> dict:
+    """Run or preview configured templates for all newly detected activities."""
+    if action not in ("test", "run"):
+        raise ConfigInvalid("'action' must be test or run.")
+    config = config_from_data(data)
+
+    import activity
+    import dreeve_api
+    import generate
+
+    session = dreeve_api.create_session(config.dreeve_url, config.dreeve_api_key)
+    try:
+        activities = activity.get_activities(session, mark_seen=action == "run")
+    except (requests.RequestException, RuntimeError) as exc:
+        raise DreeveApiError(f"Could not fetch activities: {exc}") from exc
+
+    counter_values = (
+        bridge.configure.counters.get_counters() if action == "test" else None)
+    results = []
+    eligible_count = 0
+    processed_count = 0
+    for activity_data in activities:
+        result = {
+            "activity_id": activity_data.id,
+            "status": "skipped",
+            "current": {
+                "title": activity_data.title,
+                "description": activity_data.description,
+            },
+        }
+        if not activity.can_process_activity(activity_data):
+            result["reason"] = "Activity does not meet the main.py processing criteria."
+            results.append(result)
+            continue
+
+        eligible_count += 1
+        try:
+            title, description = generate.generate_title_and_description(
+                activity_data, config, counter_values)
+        except RuntimeError as exc:
+            result["reason"] = str(exc) or "No suitable template could generate an update."
+            results.append(result)
+            continue
+
+        result["proposed"] = {"title": title, "description": description}
+        if action == "run":
+            try:
+                activity.update_activity(activity_data.id, title, description, session)
+            except (requests.RequestException, RuntimeError) as exc:
+                result["status"] = "error"
+                result["reason"] = f"Could not update activity: {exc}"
+                results.append(result)
+                continue
+            result["status"] = "applied"
+        else:
+            result["status"] = "preview"
+        processed_count += 1
+        results.append(result)
+
+    return {
+        "action": action,
+        "scanned_count": len(activities),
+        "eligible_count": eligible_count,
+        "processed_count": processed_count,
+        "results": results,
+    }

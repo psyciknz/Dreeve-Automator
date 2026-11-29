@@ -541,7 +541,8 @@ def generate_for_template(
 
 
 def generate_title_and_description(
-    activity_: activity.Activity, config: configure.Config
+    activity_: activity.Activity, config: configure.Config,
+    counter_values: dict[str, int] | None = None,
 ) -> tuple[str, str]:
     """
     Given an activity and the config info, a title and description is generated
@@ -582,9 +583,11 @@ def generate_title_and_description(
                 with suppress(RuntimeError):
                     title = generate_text(
                         activity_, route_template.title, config,
+                        counter_values=counter_values,
                         counter_cache=counter_cache)
                     description = generate_text(
                         activity_, route_template.description, config, True,
+                        counter_values,
                         counter_cache=counter_cache)
                     return title, description
     templates = sorted(config.templates or [], key=priority_key)
@@ -598,9 +601,10 @@ def generate_title_and_description(
         with suppress(RuntimeError):
             title = generate_text(
                 activity_, template.title, config,
+                counter_values=counter_values,
                 counter_cache=counter_cache)
             description = generate_text(
-                activity_, template.description, config, True,
+                activity_, template.description, config, True, counter_values,
                 counter_cache=counter_cache)
             return title, description
     logging.warning(
