@@ -3,11 +3,25 @@
 <h1>Run &amp; test</h1>
 
 <section class="card">
-  <h2>Activity</h2>
+  <h2>Process new activities</h2>
+  <p class="muted">
+    Scan the five most recent activities and process unseen Runs with a default title
+    and an empty description, using the same template selection as main.py.
+    Test does not update activities, counters, or seen history.
+  </p>
+  <div class="actions">
+    <button type="button" id="batch-test">Test all</button>
+    <button type="button" class="primary" id="batch-run">Run all</button>
+  </div>
+  <div id="batch-result" class="run-result" hidden></div>
+</section>
+
+<section class="card">
+  <h2>Test an individual template</h2>
   <label for="activity-url">Dreeve activity URL</label>
   <input type="url" id="activity-url" required
     placeholder="https://dreeve.example/activities/activity-<id>">
-  <p class="muted">Test previews the selected template without patching the activity or saving counter changes.</p>
+  <p class="muted">Preview one selected template without patching the activity or saving counter changes.</p>
   <div class="form-error" id="run-error" hidden></div>
 </section>
 

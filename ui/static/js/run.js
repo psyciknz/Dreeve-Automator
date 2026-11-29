@@ -3,6 +3,9 @@
 (async function () {
   const activityUrl = $("#activity-url");
   const errorBox = $("#run-error");
+  const batchTestButton = $("#batch-test");
+  const batchRunButton = $("#batch-run");
+  const batchResult = $("#batch-result");
 
   function display(value) {
     if (value == null || value === "") return "(empty)";
@@ -17,6 +20,54 @@
         el("dt", {}, "Current description"), el("dd", {}, display(result.current.description)),
         el("dt", {}, "New title"), el("dd", {}, result.proposed.title),
         el("dt", {}, "New description"), el("dd", {}, result.proposed.description)));
+  }
+
+  function batchResultView(result) {
+    const summary = el("p", {},
+      `${result.scanned_count} new activit${result.scanned_count === 1 ? "y" : "ies"} scanned; ` +
+      `${result.eligible_count} eligible; ${result.processed_count} processed.`);
+    const rows = result.results.map(item => el("article", { class: "card run-item" },
+      el("div", { class: "run-item-head" },
+        el("h3", {}, display(item.current && item.current.title)),
+        el("span", { class: `badge${item.status === "error" ? " bad" : ""}` }, item.status)),
+      el("p", { class: "muted" }, `Activity ${item.activity_id}`),
+      item.reason ? el("p", { class: item.status === "error" ? "err" : "muted" }, item.reason) : null,
+      item.proposed ? el("dl", {},
+        el("dt", {}, "New title"), el("dd", {}, item.proposed.title),
+        el("dt", {}, "New description"), el("dd", {}, display(item.proposed.description))) : null));
+    return el("div", {}, summary, ...(rows.length ? rows : [
+      el("p", { class: "muted" }, "No unseen activities were found."),
+    ]));
+  }
+
+  async function processBatch(action) {
+    showError(errorBox, "");
+    if (action === "run" && !confirm(
+      "Update every eligible, unseen activity in the latest activity scan? " +
+      "This records the scanned activities as seen, like main.py.")) {
+      return;
+    }
+
+    batchTestButton.disabled = true;
+    batchRunButton.disabled = true;
+    batchResult.hidden = false;
+    batchResult.replaceChildren(el("p", { class: "muted" },
+      action === "test" ? "Testing unseen activities…" : "Updating unseen activities…"));
+    try {
+      const result = await api("POST", "/api/run-all", { action });
+      batchResult.replaceChildren(batchResultView(result));
+      const failures = result.results.filter(item => item.status === "error").length;
+      if (failures) {
+        toast(`${failures} activity update(s) failed; see the results below.`, "error");
+      } else {
+        toast(action === "test" ? "Activity test completed" : "Activity run completed");
+      }
+    } catch (err) {
+      batchResult.replaceChildren(el("div", { class: "form-error" }, err.message));
+    } finally {
+      batchTestButton.disabled = false;
+      batchRunButton.disabled = false;
+    }
   }
 
   async function processTemplate(collection, index, title, action, resultBox) {
@@ -78,6 +129,9 @@
       el("p", { class: "muted" }, "No templates configured."),
     ]));
   }
+
+  batchTestButton.addEventListener("click", () => processBatch("test"));
+  batchRunButton.addEventListener("click", () => processBatch("run"));
 
   try {
     await Promise.all([

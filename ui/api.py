@@ -16,7 +16,7 @@ from .validation import (
     available_placeholders, config_warnings, item_error, meta,
     normalize_item, validate_config, validate_marker_value,
 )
-from .runner import DreeveApiError, run_template
+from .runner import DreeveApiError, run_all_activities, run_template
 
 api = Blueprint("api", __name__, url_prefix="/api")
 
@@ -290,6 +290,21 @@ def run_selected_template():
             "Reload the page to see the latest version.")
     result = run_template(_load(), activity_url, collection, index, action)
     return _respond(result)
+
+
+@api.post("/run-all")
+def run_all():
+    body = _body()
+    action = body.get("action")
+    if action not in ("test", "run"):
+        raise ConfigInvalid("'action' must be test or run.")
+
+    expected = _expected_revision()
+    if expected is not None and expected != _store().revision():
+        raise RevisionConflict(
+            "config.json changed on disk since this page was loaded. "
+            "Reload the page to see the latest version.")
+    return _respond(run_all_activities(_load(), action))
 
 
 # ---- raw JSON ----------------------------------------------------------

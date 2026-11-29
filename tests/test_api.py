@@ -388,6 +388,68 @@ class SingleTemplateRun(ApiTestCase):
             ),
         )
 
+    def test_batch_test_previews_unseen_activities_without_side_effects(self):
+        self.seed(
+            markers={"counters": {"total": 99}},
+            templates=[{"title": "{counters.total}", "description": ""}],
+        )
+        import activity
+
+        eligible = self.fake_activity()
+        eligible.type = "Run"
+        eligible.lat_long_stream = None
+        ineligible = self.fake_activity()
+        ineligible.type = "Ride"
+        with (
+            patch.object(
+                activity, "get_activities", return_value=[eligible, ineligible]
+            ) as get_activities,
+            patch.object(activity, "update_activity") as update_activity,
+        ):
+            response = self.post("/api/run-all", {"action": "test"})
+
+        body = response.get_json()
+        self.assertEqual(response.status_code, 200, body)
+        self.assertEqual(body["scanned_count"], 2)
+        self.assertEqual(body["eligible_count"], 1)
+        self.assertEqual(body["processed_count"], 1)
+        self.assertEqual(body["results"][0]["proposed"]["title"], "100")
+        self.assertEqual(body["results"][0]["status"], "preview")
+        self.assertEqual(body["results"][1]["status"], "skipped")
+        self.assertFalse(get_activities.call_args.kwargs["mark_seen"])
+        update_activity.assert_not_called()
+        self.assertFalse((DATA_DIR / "counters.json").exists())
+
+    def test_batch_run_updates_eligible_activities_and_marks_seen(self):
+        self.seed(
+            markers={"counters": {"total": 99}},
+            templates=[{"title": "{counters.total}", "description": ""}],
+        )
+        import activity
+
+        candidate = self.fake_activity()
+        candidate.type = "Run"
+        candidate.lat_long_stream = None
+        with (
+            patch.object(
+                activity, "get_activities", return_value=[candidate]
+            ) as get_activities,
+            patch.object(activity, "update_activity") as update_activity,
+        ):
+            response = self.post("/api/run-all", {"action": "run"})
+
+        body = response.get_json()
+        self.assertEqual(response.status_code, 200, body)
+        self.assertEqual(body["processed_count"], 1)
+        self.assertEqual(body["results"][0]["status"], "applied")
+        self.assertTrue(get_activities.call_args.kwargs["mark_seen"])
+        update_activity.assert_called_once()
+        self.assertEqual(json.loads((DATA_DIR / "counters.json").read_text()), {"total": 100})
+
+    def test_batch_run_rejects_unknown_action(self):
+        response = self.post("/api/run-all", {"action": "preview"})
+        self.assertEqual(response.status_code, 422)
+
     def test_route_template_checks_the_selected_route(self):
         self.seed(route_templates=[{
             "title": "Route title",

@@ -215,7 +215,9 @@ def get_activity(activity_id: int | str, session: dreeve_api.ApiSession) -> Acti
         cadence, lat_long_stream, heart_rate_stream, time_stream, weather)
 
 
-def get_activities(session: dreeve_api.ApiSession) -> list[Activity]:
+def get_activities(
+    session: dreeve_api.ApiSession, mark_seen: bool = True
+) -> list[Activity]:
     """Returns list of recent activities not already seen by the program."""
     params = {
         "per_page": RECENT_ACTIVITIES_COUNT
@@ -232,7 +234,7 @@ def get_activities(session: dreeve_api.ApiSession) -> list[Activity]:
         seen_activities.add(activity_id)
         activity = get_activity(activity_id, session)
         activities.append(activity)
-    if activities:
+    if activities and mark_seen:
         update_seen_activities(seen_activities)
     return activities
 
