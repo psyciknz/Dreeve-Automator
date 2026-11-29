@@ -118,6 +118,17 @@ table.points th { text-align: left; color: var(--muted); font-weight: 500; paddi
 table.points td { padding: 0.15rem 0.25rem; }
 table.points td input { padding: 0.2rem 0.35rem; }
 table.points td:first-child { width: 1.8rem; color: var(--muted); }
+.marker-set { margin: 0 0 0.75rem; min-width: 0; }
+.marker-set-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; }
+.marker-set-head .field { flex: 1; max-width: 20rem; }
+.marker-table-wrap { overflow-x: auto; margin: 0.5rem 0; }
+table.marker-table { min-width: 740px; }
+.marker-table td:not(:first-child):not(:last-child) { min-width: 8rem; }
+.marker-text-options { display: grid; gap: 0.3rem; min-width: 9rem; }
+.marker-text-option { display: flex; align-items: center; gap: 0.25rem; }
+.marker-text-option input { min-width: 0; }
+.marker-text-editor > .link { font-size: 0.8rem; }
+table.counters-table { min-width: 520px; }
 .pin { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; color: #fff;
   font: 600 12px/1 system-ui, sans-serif; border: 2px solid #fff; box-shadow: 0 1px 5px rgba(0,0,0,.45); }
 .pin-route { background: #2563eb; } .pin-blacklist { background: #dc2626; }
