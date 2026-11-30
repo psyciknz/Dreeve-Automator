@@ -2,13 +2,13 @@ name: Build and publish Docker image
 
 on:
   workflow_dispatch:
+  push:
+    tags:
+      - 'v*.*.*'
   pull_request:
     branches:
       - main
     types:
-      - opened
-      - synchronize
-      - reopened
       - closed
 
 permissions:
