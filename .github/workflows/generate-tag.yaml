@@ -1,9 +1,14 @@
 name: Generate tag
 
 on:
-  push:
+  pull_request:
+    types:
+      - closed
     branches:
-      - master
+      - main
+
+permissions:
+  contents: write
 
 jobs:
   build:
