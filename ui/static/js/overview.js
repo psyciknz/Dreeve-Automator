@@ -46,6 +46,7 @@
     $("#g-refresh").max = meta.refresh_minutes.max;
     $("#g-refresh-hint").textContent =
       `${meta.refresh_minutes.min}-${meta.refresh_minutes.max} minutes (default ${meta.refresh_minutes.default})`;
+    $("#g-log-retention").value = g.activity_log_retention_days;
     const zones = g.hr_zones;
     hrOn.checked = !!zones;
     hrInputs.forEach((input, i) => {
@@ -63,6 +64,7 @@
       dreeve_url: $("#g-url").value,
       dreeve_api_key: $("#g-key").value,
       refresh_minutes: Number($("#g-refresh").value),
+      activity_log_retention_days: Number($("#g-log-retention").value),
       hr_zones: null,
     };
     if (hrOn.checked) {

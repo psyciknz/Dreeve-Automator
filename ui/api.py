@@ -48,9 +48,14 @@ def _load() -> dict:
     return _store().load()
 
 
-def _activity_history() -> ActivityHistory:
+def _activity_history(data: dict) -> ActivityHistory:
     settings = current_app.extensions["dreeve_ui"].settings
-    return ActivityHistory(settings.data_dir, settings.log_retention_days)
+    retention_days = data.get(
+        "activity_log_retention_days", settings.log_retention_days)
+    try:
+        return ActivityHistory(settings.data_dir, retention_days)
+    except ValueError as exc:
+        raise ConfigInvalid(str(exc)) from exc
 
 
 def _section(data: dict, key: str, kind: type):
@@ -152,10 +157,13 @@ def validate():
 @api.get("/general")
 def get_general():
     data = _load()
+    settings = current_app.extensions["dreeve_ui"].settings
     return _respond({
         "dreeve_url": data.get("dreeve_url", ""),
         "dreeve_api_key_set": bool(data.get("dreeve_api_key")),
         "refresh_minutes": data.get("refresh_minutes", bridge.configure.DEFAULT_REFRESH_MINUTES),
+        "activity_log_retention_days": data.get(
+            "activity_log_retention_days", settings.log_retention_days),
         "hr_zones": data.get("hr_zones"),
     })
 
@@ -176,6 +184,8 @@ def put_general():
         data.setdefault("dreeve_api_key", "")
         if "refresh_minutes" in body:
             data["refresh_minutes"] = body["refresh_minutes"]
+        if "activity_log_retention_days" in body:
+            data["activity_log_retention_days"] = body["activity_log_retention_days"]
         if "hr_zones" in body:
             if body["hr_zones"] is None:
                 data.pop("hr_zones", None)
@@ -299,9 +309,10 @@ def run_selected_template():
         raise RevisionConflict(
             "config.json changed on disk since this page was loaded. "
             "Reload the page to see the latest version.")
-    history = _activity_history()
+    config = _load()
+    history = _activity_history(config)
     history.prune()
-    result = run_template(_load(), activity_url, collection, index, action)
+    result = run_template(config, activity_url, collection, index, action)
     if action == "run":
         history.append_results([result])
     return _respond(result)
@@ -319,9 +330,10 @@ def run_all():
         raise RevisionConflict(
             "config.json changed on disk since this page was loaded. "
             "Reload the page to see the latest version.")
-    history = _activity_history()
+    config = _load()
+    history = _activity_history(config)
     history.prune()
-    result = run_all_activities(_load(), action)
+    result = run_all_activities(config, action)
     if action == "run":
         history.append_results(result["results"])
     return _respond(result)
@@ -329,7 +341,7 @@ def run_all():
 
 @api.get("/activity-logs")
 def activity_logs():
-    history = _activity_history()
+    history = _activity_history(_load())
     return _respond({
         "entries": history.list_entries(),
         "retention_days": history.retention_days,

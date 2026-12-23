@@ -103,6 +103,41 @@ class StatusAndGeneral(ApiTestCase):
         self.put("/api/general", {"dreeve_api_key": "", "refresh_minutes": 11})
         self.assertEqual(json.loads(self.store.read_text())["dreeve_api_key"], "abc")
 
+    def test_activity_log_retention_can_be_saved_and_must_be_positive(self):
+        self.assertEqual(
+            self.client.get("/api/general").get_json()["activity_log_retention_days"],
+            30,
+        )
+        response = self.put("/api/general", {"activity_log_retention_days": 45})
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(response.get_json()["activity_log_retention_days"], 45)
+        self.assertEqual(
+            json.loads(self.store.read_text())["activity_log_retention_days"], 45)
+        invalid = self.put("/api/general", {"activity_log_retention_days": 0})
+        self.assertEqual(invalid.status_code, 422)
+        self.assertIn("positive integer", invalid.get_json()["error"])
+        self.assertEqual(
+            json.loads(self.store.read_text())["activity_log_retention_days"], 45)
+
+    def test_activity_log_retention_setting_controls_history_pruning(self):
+        self.seed(activity_log_retention_days=1)
+        log_dir = DATA_DIR / "activity-logs"
+        log_dir.mkdir()
+        yesterday = dt.date.today() - dt.timedelta(days=1)
+        (log_dir / f"{yesterday.isoformat()}.json").write_text(
+            '[{"activity_id":"expired"}]', encoding="utf8")
+        (log_dir / f"{dt.date.today().isoformat()}.json").write_text(
+            '[{"activity_id":"recent"}]', encoding="utf8")
+
+        response = self.client.get("/api/activity-logs")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            [entry["activity_id"] for entry in response.get_json()["entries"]],
+            ["recent"],
+        )
+        self.assertFalse((log_dir / f"{yesterday.isoformat()}.json").exists())
+
     def test_refresh_minutes_out_of_range_rejected_with_upstream_message(self):
         r = self.put("/api/general", {"refresh_minutes": 1})
         self.assertEqual(r.status_code, 422)
@@ -630,6 +665,8 @@ class Pages(ApiTestCase):
     def test_pages_render(self):
         for url in ("/", "/markers", "/templates", "/route-templates", "/raw", "/run", "/logs"):
             self.assertEqual(self.client.get(url).status_code, 200, url)
+        overview = self.client.get("/").get_data(as_text=True)
+        self.assertIn('id="g-log-retention"', overview)
 
 
 if __name__ == "__main__":

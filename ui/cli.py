@@ -95,9 +95,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         settings = Settings.from_env()
         settings.data_dir.mkdir(parents=True, exist_ok=True)
         bridge.load(settings.data_dir)
-        history = ActivityHistory(settings.data_dir, settings.log_retention_days)
-        history.prune()
         config = _load_config(bridge.const.CONFIG_FILE)
+        history = ActivityHistory(
+            settings.data_dir,
+            config.get("activity_log_retention_days", settings.log_retention_days),
+        )
+        history.prune()
         report = run_all_activities(
             config, "test" if args.command == "preview" else "run")
         if args.command == "run":

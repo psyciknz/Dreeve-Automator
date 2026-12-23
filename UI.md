@@ -8,7 +8,7 @@ upstream `configure.py` / `const.py` directly, so **validation is the automator'
 
 | Page | |
 |---|---|
-| Overview | Dreeve URL, API key (never sent back to the browser), refresh interval, heart-rate zones; file status; backup list + restore |
+| Overview | Dreeve URL, API key (never sent back to the browser), refresh interval, activity-log retention, heart-rate zones; file status; backup list + restore |
 | Markers | Per-metric JSON editors with format hints and examples (a structured editor is a planned improvement) |
 | Templates | Create / edit / duplicate / delete; title and description alternatives; priority; distance / pace / start-time restrictions; click-to-insert placeholders taken from your markers |
 | Route templates | As above plus a **Leaflet map**: click to add route points, drag to move, per-point radius, a default radius for new points, "apply radius to all", blacklist points, place search |
@@ -52,7 +52,10 @@ DREEVE_UI_DATA_DIR=./data python wsgi.py     # http://127.0.0.1:8000
 | `DREEVE_UI_USERNAME` / `_PASSWORD` | unset | Enables HTTP Basic auth when both are set (`/healthz` stays open) |
 | `DREEVE_UI_MAP_LAT` / `_LON` / `_ZOOM` | `20` / `0` / `2` | Where the route map opens when a template has no points yet |
 | `DREEVE_UI_MAX_BACKUPS` | `20` | |
-| `DREEVE_LOG_RETENTION_DAYS` | `30` | Retention for daily activity history; must be a positive integer |
+| `DREEVE_LOG_RETENTION_DAYS` | `30` | Initial retention default; a saved Overview setting takes precedence |
+
+Change activity-log retention in Overview > General settings. It defaults to 30 days and
+must be a positive integer.
 
 The route map loads Leaflet from unpkg and tiles from OpenStreetMap, so the browser needs internet access for that
 page. Place search uses the public Nominatim service.

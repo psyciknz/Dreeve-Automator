@@ -63,7 +63,9 @@ Successful activity changes are stored in `/data/activity-logs/YYYY-MM-DD.json` 
 in the **Activity logs** UI tab. Each file is a JSON array with `activity_id`, `old_title`,
 `old_description`, `new_title`, and `new_description` fields per successful update. Empty
 days have no file. The default retention is 30 days; set the positive-integer environment
-variable `DREEVE_LOG_RETENTION_DAYS` to change it.
+variable `DREEVE_LOG_RETENTION_DAYS` for the initial default. Change the retained duration
+at any time in Overview > General settings; that saved value takes precedence over the
+environment default.
 The command exits with status 0 when there are no update errors (including no activities
 to change), and non-zero if Dreeve cannot be reached or an activity update fails.
 

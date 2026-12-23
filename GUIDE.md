@@ -89,9 +89,10 @@ activities to change, and non-zero for connection or update errors.
 Successful changes are recorded as arrays in daily files under
 `data/activity-logs/YYYY-MM-DD.json` (or `/data/activity-logs/` in Docker). Empty days
 are not created. Each record contains the activity ID, old title/description, and new
-title/description. The default history retention is 30 days; configure
-`DREEVE_LOG_RETENTION_DAYS` to a positive integer to change it. The web UI displays the
-retained history on its **Activity logs** tab.
+title/description. The default history retention is 30 days; set it in Overview >
+General settings. `DREEVE_LOG_RETENTION_DAYS` supplies the positive-integer default when
+the config has no saved retention value. The web UI displays the retained history on its
+**Activity logs** tab.
 
 Here is a high-level overview of the program's logic per iteration - explore the source code for a full understanding (or simply read `src/main.py` for an overview):
 - The **configuration file is loaded and thoroughly validated**, raising an error if the input is invalid, with a description of the problem.
