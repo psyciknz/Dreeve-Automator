@@ -18,6 +18,7 @@ jobs:
     if: github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.merged == true
     runs-on: ubuntu-latest
     permissions:
+      actions: write
       contents: write
       packages: write
 
@@ -101,21 +102,21 @@ jobs:
           ASSET: ${{ steps.package.outputs.asset }}
         run: |
           cat > release-notes.md <<EOF
-          Release from merged PR #${{ github.event.pull_request.number }} at commit \`${MERGE_SHA}\`.
+          Release from merged PR #${{ github.event.pull_request.number }} at commit `${MERGE_SHA}`.
 
           ## Docker
 
           Pull this release:
 
-          \`\`\`sh
+          ```sh
           docker pull ghcr.io/${OWNER}/dreeve-automator:${VERSION}
-          \`\`\`
+          ```
 
           Or pull the latest merged image:
 
-          \`\`\`sh
+          ```sh
           docker pull ghcr.io/${OWNER}/dreeve-automator:latest
-          \`\`\`
+          ```
 
           The attached ZIP contains the tracked source package for this release.
           EOF
@@ -129,6 +130,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
+      actions: write
       contents: read
       packages: write
 
