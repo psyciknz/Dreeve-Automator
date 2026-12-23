@@ -102,21 +102,21 @@ jobs:
           ASSET: ${{ steps.package.outputs.asset }}
         run: |
           cat > release-notes.md <<EOF
-          Release from merged PR #${{ github.event.pull_request.number }} at commit `${MERGE_SHA}`.
+          Release from merged PR #${{ github.event.pull_request.number }} at commit \\`${MERGE_SHA}\\`.
 
           ## Docker
 
           Pull this release:
 
-          ```sh
+          \\`\\`\\`sh
           docker pull ghcr.io/${OWNER}/dreeve-automator:${VERSION}
-          ```
+          \\`\\`\\`
 
           Or pull the latest merged image:
 
-          ```sh
+          \\`\\`\\`sh
           docker pull ghcr.io/${OWNER}/dreeve-automator:latest
-          ```
+          \\`\\`\\`
 
           The attached ZIP contains the tracked source package for this release.
           EOF
