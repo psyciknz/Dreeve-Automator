@@ -47,6 +47,16 @@ services:
       - 8000:8000
 ```
 
+For a versioned release, open a PR against `main` and add exactly one label such as
+`version:1.2.3` before merging. The merge workflow publishes `:v1.2.3` and `:latest`,
+creates the matching GitHub release/tag, and attaches a source ZIP. The version is exactly
+what you put in the label; choose the next version yourself. A PR without one valid
+`version:X.Y.Z` label will not publish a release.
+
+To publish a one-off image manually, run **Publish Docker image** from the Actions tab and
+provide an image tag such as `test-2026-12-24`. That manual run publishes only the supplied
+tag; it does not change `latest` or create a GitHub release.
+
 For a scheduler running inside the container (such as deck-chores), use
 `python -m ui.cli run`. Use `python -m ui.cli preview` to preview without applying changes,
 or add `--format json` to either command for machine-readable stdout. From the Docker host,

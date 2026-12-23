@@ -1,84 +1,21 @@
-name: Build and publish Docker image
+name: Publish Docker image
 
 on:
-  workflow_dispatch:
-  push:
-    tags:
-      - 'v*.*.*'
-      - 'v*.*'
   pull_request:
     branches:
       - main
     types:
       - closed
-
-permissions:
-  actions: write
-  contents: read
-  packages: write
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: Custom Docker image tag (does not create a release or update latest)
+        required: true
+        type: string
 
 jobs:
-  build-and-push:
-    if: github.event.action != 'closed'
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Determine image version
-        id: version
-        run: |
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-              PR_NUMBER="${{ github.event.pull_request.number }}"
-              HEAD_SHA="${{ github.event.pull_request.head.sha }}"
-        
-              TAG="$(git tag --points-at "$HEAD_SHA" | head -n 1)"
-        
-              if [ -n "$TAG" ]; then
-                VERSION="$TAG"
-              else
-                VERSION="pr-$PR_NUMBER"
-              fi
-            else
-              PR_NUMBER="manual"
-              HEAD_SHA="${{ github.sha }}"
-              VERSION="${{ github.sha }}"
-            fi
-        
-            echo "pr_number=$PR_NUMBER" >> "$GITHUB_OUTPUT"
-            echo "head_sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"
-            echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-            echo "Using image version: $VERSION"
-
-      - name: Build and push Docker image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          push: true
-          tags: |
-            ghcr.io/${{ github.repository_owner }}/dreeve-automator:${{ steps.version.outputs.version }}
-            ghcr.io/${{ github.repository_owner }}/dreeve-automator:pr-${{ github.event.pull_request.number }}
-          labels: |
-            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.revision=${{ github.event.pull_request.head.sha }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
-  release:
-    if: github.event.action == 'closed' && github.event.pull_request.merged == true
+  publish-release:
+    if: github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.merged == true
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -91,6 +28,34 @@ jobs:
           ref: ${{ github.event.pull_request.merge_commit_sha }}
           fetch-depth: 0
 
+      - name: Validate version label
+        id: version
+        env:
+          PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: |
+          set -euo pipefail
+          mapfile -t VERSION_LABELS < <(
+            jq -r '.[] | select(startswith("version:"))' <<< "$PR_LABELS"
+          )
+          if [[ ${#VERSION_LABELS[@]} -ne 1 ]]; then
+            echo "::error::Add exactly one PR label in the form version:X.Y.Z."
+            exit 1
+          fi
+
+          VERSION_NUMBER="${VERSION_LABELS[0]#version:}"
+          if [[ ! "$VERSION_NUMBER" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Version label must be a SemVer number such as version:1.2.3."
+            exit 1
+          fi
+
+          VERSION="v${VERSION_NUMBER}"
+          if git show-ref --verify --quiet "refs/tags/$VERSION"; then
+            echo "::error::Git tag $VERSION already exists."
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Publishing $VERSION"
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
@@ -100,20 +65,6 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Determine release version
-        id: version
-        env:
-          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          if [[ ! "$MERGE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "::error::The merged pull request has no valid merge commit SHA."
-            exit 1
-          fi
-
-          VERSION="map-pr-${PR_NUMBER}-${MERGE_SHA:0:12}"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Build and publish release Docker image
         uses: docker/build-push-action@v6
@@ -141,17 +92,16 @@ jobs:
             --output="$ASSET" "$MERGE_SHA"
           echo "asset=$ASSET" >> "$GITHUB_OUTPUT"
 
-      - name: Create GitHub release
+      - name: Create GitHub release and version tag
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
           OWNER: ${{ github.repository_owner }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
           VERSION: ${{ steps.version.outputs.version }}
           ASSET: ${{ steps.package.outputs.asset }}
         run: |
           cat > release-notes.md <<EOF
-          Release from merged PR #${PR_NUMBER} at commit \`${MERGE_SHA}\`.
+          Release from merged PR #${{ github.event.pull_request.number }} at commit \`${MERGE_SHA}\`.
 
           ## Docker
 
@@ -174,3 +124,48 @@ jobs:
             --target "$MERGE_SHA" \
             --title "Dreeve Automator $VERSION" \
             --notes-file release-notes.md
+
+  publish-manual-tag:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Check out selected ref
+        uses: actions/checkout@v4
+
+      - name: Validate custom image tag
+        id: tag
+        env:
+          IMAGE_TAG: ${{ inputs.image_tag }}
+        run: |
+          set -euo pipefail
+          if [[ "$IMAGE_TAG" == "latest" || ! "$IMAGE_TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
+            echo "::error::Enter a Docker-safe tag (not 'latest'); for example test-2026-12-24."
+            exit 1
+          fi
+          echo "image_tag=$IMAGE_TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and publish custom-tag Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ghcr.io/${{ github.repository_owner }}/dreeve-automator:${{ steps.tag.outputs.image_tag }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
