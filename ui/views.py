@@ -39,6 +39,11 @@ def run():
     return render_template("run.html", active="run")
 
 
+@views.get("/logs")
+def logs():
+    return render_template("logs.html", active="logs")
+
+
 @views.get("/healthz")
 def healthz():
     return {"status": "ok"}

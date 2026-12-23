@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Activity logs</h1>
+<section class="card">
+  <p id="log-retention" class="muted">Loading retained activity history…</p>
+  <div id="logs-error" class="form-error" hidden></div>
+  <div id="logs-table-wrap" class="history-table-wrap" hidden>
+    <table class="history-table">
+      <thead>
+        <tr>
+          <th scope="col">Date</th>
+          <th scope="col">Activity ID</th>
+          <th scope="col">Old title</th>
+          <th scope="col">Old description</th>
+          <th scope="col">New title</th>
+          <th scope="col">New description</th>
+        </tr>
+      </thead>
+      <tbody id="activity-log-rows"></tbody>
+    </table>
+  </div>
+  <p id="logs-empty" class="muted" hidden>No activity changes in the retained history.</p>
+</section>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/logs.js') }}"></script>{% endblock %}

@@ -1,5 +1,6 @@
 import contextlib
 import io
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,6 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from ui import cli
+from ui.runner import DreeveApiError
 
 
 class CliTestCase(unittest.TestCase):
@@ -16,7 +18,7 @@ class CliTestCase(unittest.TestCase):
         data_dir = Path(temp_dir.name)
         config_path = data_dir / "config.json"
         config_path.write_text("{}", encoding="utf8")
-        settings = SimpleNamespace(data_dir=data_dir)
+        settings = SimpleNamespace(data_dir=data_dir, log_retention_days=30)
         config = {"dreeve_url": "http://example.test"}
         output = io.StringIO()
         with (
@@ -26,7 +28,11 @@ class CliTestCase(unittest.TestCase):
                 cli.bridge, "const",
                 SimpleNamespace(CONFIG_FILE=config_path), create=True),
             patch.object(cli, "ConfigStore") as config_store,
-            patch.object(cli, "run_all_activities", return_value=report) as run_all,
+            patch.object(
+                cli, "run_all_activities",
+                side_effect=report if isinstance(report, Exception) else None,
+                return_value=None if isinstance(report, Exception) else report,
+            ) as run_all,
             contextlib.redirect_stdout(output),
         ):
             config_store.return_value.load.return_value = config
@@ -51,8 +57,7 @@ class CliTestCase(unittest.TestCase):
 
         self.assertEqual(exit_code, 0)
         run_all.assert_called_once_with(config, "test")
-        self.assertIn("Current:  'Morning Run' / ''", output)
-        self.assertIn("Proposed: 'Easy Run' / 'Nice work'", output)
+        self.assertIn("| activity-1  | Morning Run | Easy Run  |", output)
 
     def test_run_is_the_default_command(self):
         report = {
@@ -80,7 +85,26 @@ class CliTestCase(unittest.TestCase):
 
         exit_code, _, _, _ = self.invoke(["run"], report)
 
-        self.assertEqual(exit_code, 1)
+        self.assertEqual(exit_code, -1)
+
+    def test_connection_errors_return_negative(self):
+        exit_code, _, _, _ = self.invoke(["run"], DreeveApiError("Dreeve unavailable"))
+
+        self.assertEqual(exit_code, -1)
+
+    def test_json_format_prints_machine_readable_report(self):
+        report = {
+            "action": "run",
+            "scanned_count": 0,
+            "eligible_count": 0,
+            "processed_count": 0,
+            "results": [],
+        }
+
+        exit_code, output, _, _ = self.invoke(["run", "--format", "json"], report)
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(json.loads(output), report)
 
 
 if __name__ == "__main__":

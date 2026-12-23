@@ -8,6 +8,7 @@ from flask import Blueprint, current_app, jsonify, request
 from werkzeug.exceptions import HTTPException
 
 from . import bridge
+from .activity_log import ActivityHistory, ActivityLogError
 from .config_store import (
     SECRET_SENTINEL, ConfigInvalid, ConfigValidationError, ItemNotFound, RevisionConflict,
     default_config, redact_text,
@@ -47,6 +48,11 @@ def _load() -> dict:
     return _store().load()
 
 
+def _activity_history() -> ActivityHistory:
+    settings = current_app.extensions["dreeve_ui"].settings
+    return ActivityHistory(settings.data_dir, settings.log_retention_days)
+
+
 def _section(data: dict, key: str, kind: type):
     """Return data[key] creating an empty ``kind`` when absent."""
     if data.get(key) is None:
@@ -71,6 +77,11 @@ def _conflict(exc):
 @api.errorhandler(DreeveApiError)
 def _dreeve_error(exc):
     return jsonify(error=str(exc)), 502
+
+
+@api.errorhandler(ActivityLogError)
+def _activity_log_error(exc):
+    return jsonify(error=str(exc)), 500
 
 
 @api.errorhandler(ItemNotFound)
@@ -288,7 +299,11 @@ def run_selected_template():
         raise RevisionConflict(
             "config.json changed on disk since this page was loaded. "
             "Reload the page to see the latest version.")
+    history = _activity_history()
+    history.prune()
     result = run_template(_load(), activity_url, collection, index, action)
+    if action == "run":
+        history.append_results([result])
     return _respond(result)
 
 
@@ -304,7 +319,21 @@ def run_all():
         raise RevisionConflict(
             "config.json changed on disk since this page was loaded. "
             "Reload the page to see the latest version.")
-    return _respond(run_all_activities(_load(), action))
+    history = _activity_history()
+    history.prune()
+    result = run_all_activities(_load(), action)
+    if action == "run":
+        history.append_results(result["results"])
+    return _respond(result)
+
+
+@api.get("/activity-logs")
+def activity_logs():
+    history = _activity_history()
+    return _respond({
+        "entries": history.list_entries(),
+        "retention_days": history.retention_days,
+    })
 
 
 # ---- raw JSON ----------------------------------------------------------
