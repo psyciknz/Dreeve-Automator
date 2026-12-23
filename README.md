@@ -47,6 +47,23 @@ services:
       - 8000:8000
 ```
 
+### Automated and Manual Runs
+The container includes a console command that uses the same configuration as the web UI.
+For deck-chores, configure the command `python -m ui.cli run` (it runs inside the
+container). To preview from a scheduler, use `python -m ui.cli preview`. To run either
+command manually from the Docker host:
+
+```sh
+docker exec dreeve-automator python -m ui.cli run
+docker exec dreeve-automator python -m ui.cli preview
+```
+
+`run` is also the default, so the existing `python dreeve.py` command continues to apply
+updates. `preview` reports current and proposed titles/descriptions without updating
+activities, marking them as seen, or saving counter increments. A real run marks fetched
+unseen activities as seen and applies generated updates. The scanner checks the five most
+recent activities, so schedule it often enough not to miss activities between scans.
+
 ## Advantages
 The program brings the following advantages by sprinkling some automation into Strava:
 - **Automatically** generates a **more meaningful** title, and also generate a nice description, rather than the default generic title and empty description.
