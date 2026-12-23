@@ -47,6 +47,38 @@ services:
       - 8000:8000
 ```
 
+For a versioned release, open a PR against `main` and add exactly one label such as
+`version:1.2.3` before merging. The merge workflow publishes `:v1.2.3` and `:latest`,
+creates the matching GitHub release/tag, and attaches a source ZIP. The version is exactly
+what you put in the label; choose the next version yourself. A PR without one valid
+`version:X.Y.Z` label will not publish a release.
+
+To publish a one-off image manually, run **Publish Docker image** from the Actions tab and
+provide an image tag such as `test-2026-12-24`. That manual run publishes only the supplied
+tag; it does not change `latest` or create a GitHub release.
+
+For a scheduler running inside the container (such as deck-chores), use
+`python -m ui.cli run`. Use `python -m ui.cli preview` to preview without applying changes,
+or add `--format json` to either command for machine-readable stdout. From the Docker host,
+these commands can be invoked with `docker exec <container-name> python -m ui.cli run`
+(or substitute `preview`).
+
+`run` is also the default, so `python dreeve.py` continues to apply updates. Preview does
+not update activities, mark them as seen, or save counter increments. A real run marks
+fetched unseen activities as seen and applies generated updates. The scanner checks the
+five most recent activities, so schedule it often enough not to miss activities between
+scans.
+
+Successful activity changes are stored in `/data/activity-logs/YYYY-MM-DD.json` and shown
+in the **Activity logs** UI tab. Each file is a JSON array with `activity_id`, `old_title`,
+`old_description`, `new_title`, and `new_description` fields per successful update. Empty
+days have no file. The default retention is 30 days; set the positive-integer environment
+variable `DREEVE_LOG_RETENTION_DAYS` for the initial default. Change the retained duration
+at any time in Overview > General settings; that saved value takes precedence over the
+environment default.
+The command exits with status 0 when there are no update errors (including no activities
+to change), and non-zero if Dreeve cannot be reached or an activity update fails.
+
 ## Advantages
 The program brings the following advantages by sprinkling some automation into Strava:
 - **Automatically** generates a **more meaningful** title, and also generate a nice description, rather than the default generic title and empty description.

@@ -14,8 +14,9 @@ services:
       DREEVE_UI_MAP_LAT: ${DREEVE_UI_MAP_LAT:-20}
       DREEVE_UI_MAP_LON: ${DREEVE_UI_MAP_LON:-0}
       DREEVE_UI_MAP_ZOOM: ${DREEVE_UI_MAP_ZOOM:-2}
+      DREEVE_LOG_RETENTION_DAYS: ${DREEVE_LOG_RETENTION_DAYS:-30}
     volumes:
-      # config.json, backups/ and (later) counters.json live here. A named volume keeps
+      # config.json, backups/, counters.json and activity logs live here. A named volume keeps
       # permissions simple. To share with the automator, mount the same volume there.
       - dreeve-ui-data:/data
 

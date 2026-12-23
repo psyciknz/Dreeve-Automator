@@ -63,6 +63,11 @@ def config_from_data(data):
 def validate_config(data) -> None:
     """Raise ConfigInvalid with the upstream message if ``data`` is rejected."""
     config_from_data(data)
+    if "activity_log_retention_days" in data:
+        retention_days = data["activity_log_retention_days"]
+        if type(retention_days) is not int or retention_days < 1:
+            raise ConfigInvalid(
+                "'activity_log_retention_days' must be a positive integer.")
 
 
 def validate_marker_value(metric: str, value) -> None:

@@ -15,6 +15,16 @@ def _number(name: str, default: float) -> float:
         return default
 
 
+def _positive_int(name: str, default: int) -> int:
+    try:
+        value = int(os.environ.get(name, default))
+    except ValueError as exc:
+        raise ValueError(f"{name} must be a positive integer.") from exc
+    if value < 1:
+        raise ValueError(f"{name} must be a positive integer.")
+    return value
+
+
 @dataclass(frozen=True)
 class Settings:
     data_dir: Path
@@ -24,6 +34,7 @@ class Settings:
     map_lon: float
     map_zoom: int
     max_backups: int
+    log_retention_days: int = 30
 
     @property
     def auth_enabled(self) -> bool:
@@ -39,4 +50,5 @@ class Settings:
             map_lon=_number("DREEVE_UI_MAP_LON", 0.0),
             map_zoom=int(_number("DREEVE_UI_MAP_ZOOM", 2)),
             max_backups=int(_number("DREEVE_UI_MAX_BACKUPS", 20)),
+            log_retention_days=_positive_int("DREEVE_LOG_RETENTION_DAYS", 30),
         )

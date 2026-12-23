@@ -75,7 +75,24 @@ This is a detailed yet slightly ambiguous overview of the complex input of the p
 ## Running the Program
 Provided the `data/config.json` file has been correctly filled in, you are hopefully ready to start using the program.
 
-Simply run the `dreeve.py` top-level script as usual, and the program should begin running smoothly if everything works correctly.
+Run `python dreeve.py` or `python -m ui.cli run` to process unseen activities once.
+Use `python -m ui.cli preview` to preview proposed changes; `--format json` emits a
+machine-readable report. Preview does not update activities, mark them as seen, or save
+counter increments. In Docker, use `docker exec <container-name> python -m ui.cli run`
+or substitute `preview`; both commands use the same `/data/config.json` as the web UI
+when `DREEVE_UI_DATA_DIR=/data` is configured. The scanner checks the five most recent
+activities, so schedule it often enough not to miss activities between scans.
+
+The CLI exits with status 0 when there are no update errors, including when there are no
+activities to change, and non-zero for connection or update errors.
+
+Successful changes are recorded as arrays in daily files under
+`data/activity-logs/YYYY-MM-DD.json` (or `/data/activity-logs/` in Docker). Empty days
+are not created. Each record contains the activity ID, old title/description, and new
+title/description. The default history retention is 30 days; set it in Overview >
+General settings. `DREEVE_LOG_RETENTION_DAYS` supplies the positive-integer default when
+the config has no saved retention value. The web UI displays the retained history on its
+**Activity logs** tab.
 
 Here is a high-level overview of the program's logic per iteration - explore the source code for a full understanding (or simply read `src/main.py` for an overview):
 - The **configuration file is loaded and thoroughly validated**, raising an error if the input is invalid, with a description of the problem.

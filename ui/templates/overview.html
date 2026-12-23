@@ -21,6 +21,10 @@
       <input type="number" id="g-refresh" step="1">
       <small class="muted" id="g-refresh-hint"></small>
     </label>
+    <label>Activity log retention (days)
+      <input type="number" id="g-log-retention" min="1" step="1" required>
+      <small class="muted">Successful activity changes older than this are removed.</small>
+    </label>
     <fieldset>
       <legend><label class="inline"><input type="checkbox" id="g-hr-on"> Heart rate zones</label></legend>
       <p class="muted">Lower bound (bpm) of each zone; must increase from zone 1 to 5. Enables the <code>{hr_zones}</code> placeholder.</p>

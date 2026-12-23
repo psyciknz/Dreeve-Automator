@@ -66,6 +66,25 @@ class StatusAndGeneral(ApiTestCase):
         self.assertTrue(body["valid"])
         self.assertEqual(body["revision"], "none")
 
+    def test_activity_logs_are_empty_until_an_update_succeeds(self):
+        response = self.client.get("/api/activity-logs")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["entries"], [])
+        self.assertEqual(response.get_json()["retention_days"], 30)
+        self.assertFalse((DATA_DIR / "activity-logs").exists())
+
+    def test_corrupt_activity_log_returns_json_error(self):
+        log_dir = DATA_DIR / "activity-logs"
+        log_dir.mkdir()
+        (log_dir / f"{dt.date.today().isoformat()}.json").write_text(
+            "not json", encoding="utf8")
+
+        response = self.client.get("/api/activity-logs")
+
+        self.assertEqual(response.status_code, 500)
+        self.assertIn("Could not read activity history", response.get_json()["error"])
+
     def test_meta_comes_from_upstream_constants(self):
         body = self.client.get("/api/meta").get_json()
         self.assertEqual(body["default_point_radius"], 25)
@@ -83,6 +102,41 @@ class StatusAndGeneral(ApiTestCase):
         # blank key keeps the existing one
         self.put("/api/general", {"dreeve_api_key": "", "refresh_minutes": 11})
         self.assertEqual(json.loads(self.store.read_text())["dreeve_api_key"], "abc")
+
+    def test_activity_log_retention_can_be_saved_and_must_be_positive(self):
+        self.assertEqual(
+            self.client.get("/api/general").get_json()["activity_log_retention_days"],
+            30,
+        )
+        response = self.put("/api/general", {"activity_log_retention_days": 45})
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(response.get_json()["activity_log_retention_days"], 45)
+        self.assertEqual(
+            json.loads(self.store.read_text())["activity_log_retention_days"], 45)
+        invalid = self.put("/api/general", {"activity_log_retention_days": 0})
+        self.assertEqual(invalid.status_code, 422)
+        self.assertIn("positive integer", invalid.get_json()["error"])
+        self.assertEqual(
+            json.loads(self.store.read_text())["activity_log_retention_days"], 45)
+
+    def test_activity_log_retention_setting_controls_history_pruning(self):
+        self.seed(activity_log_retention_days=1)
+        log_dir = DATA_DIR / "activity-logs"
+        log_dir.mkdir()
+        yesterday = dt.date.today() - dt.timedelta(days=1)
+        (log_dir / f"{yesterday.isoformat()}.json").write_text(
+            '[{"activity_id":"expired"}]', encoding="utf8")
+        (log_dir / f"{dt.date.today().isoformat()}.json").write_text(
+            '[{"activity_id":"recent"}]', encoding="utf8")
+
+        response = self.client.get("/api/activity-logs")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            [entry["activity_id"] for entry in response.get_json()["entries"]],
+            ["recent"],
+        )
+        self.assertFalse((log_dir / f"{yesterday.isoformat()}.json").exists())
 
     def test_refresh_minutes_out_of_range_rejected_with_upstream_message(self):
         r = self.put("/api/general", {"refresh_minutes": 1})
@@ -323,6 +377,7 @@ class SingleTemplateRun(ApiTestCase):
         )
         update_activity.assert_not_called()
         self.assertFalse((DATA_DIR / "counters.json").exists())
+        self.assertFalse((DATA_DIR / "activity-logs").exists())
 
     def test_run_increments_reused_counter_once_per_generation(self):
         self.seed(
@@ -387,6 +442,16 @@ class SingleTemplateRun(ApiTestCase):
                 "Updated description",
             ),
         )
+        history = self.client.get("/api/activity-logs").get_json()
+        self.assertEqual(history["retention_days"], 30)
+        self.assertEqual(history["entries"][0], {
+            "date": dt.date.today().isoformat(),
+            "activity_id": "activity-d9576eb5-fa69-48d3-b350-bdfb4343420b",
+            "old_title": "Morning Run",
+            "old_description": "",
+            "new_title": "Updated title",
+            "new_description": "Updated description",
+        })
 
     def test_batch_test_previews_unseen_activities_without_side_effects(self):
         self.seed(
@@ -445,6 +510,9 @@ class SingleTemplateRun(ApiTestCase):
         self.assertTrue(get_activities.call_args.kwargs["mark_seen"])
         update_activity.assert_called_once()
         self.assertEqual(json.loads((DATA_DIR / "counters.json").read_text()), {"total": 100})
+        history = self.client.get("/api/activity-logs").get_json()
+        self.assertEqual(history["entries"][0]["activity_id"], candidate.id)
+        self.assertEqual(history["entries"][0]["new_title"], "100")
 
     def test_batch_run_rejects_unknown_action(self):
         response = self.post("/api/run-all", {"action": "preview"})
@@ -595,8 +663,10 @@ class Auth(unittest.TestCase):
 
 class Pages(ApiTestCase):
     def test_pages_render(self):
-        for url in ("/", "/markers", "/templates", "/route-templates", "/raw", "/run"):
+        for url in ("/", "/markers", "/templates", "/route-templates", "/raw", "/run", "/logs"):
             self.assertEqual(self.client.get(url).status_code, 200, url)
+        overview = self.client.get("/").get_data(as_text=True)
+        self.assertIn('id="g-log-retention"', overview)
 
 
 if __name__ == "__main__":

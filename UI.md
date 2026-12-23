@@ -8,17 +8,21 @@ upstream `configure.py` / `const.py` directly, so **validation is the automator'
 
 | Page | |
 |---|---|
-| Overview | Dreeve URL, API key (never sent back to the browser), refresh interval, heart-rate zones; file status; backup list + restore |
+| Overview | Dreeve URL, API key (never sent back to the browser), refresh interval, activity-log retention, heart-rate zones; file status; backup list + restore |
 | Markers | Per-metric JSON editors with format hints and examples (a structured editor is a planned improvement) |
 | Templates | Create / edit / duplicate / delete; title and description alternatives; priority; distance / pace / start-time restrictions; click-to-insert placeholders taken from your markers |
 | Route templates | As above plus a **Leaflet map**: click to add route points, drag to move, per-point radius, a default radius for new points, "apply radius to all", blacklist points, place search |
 | Raw JSON | Edit the file directly (API key masked), validate, optional "save even if validation fails" |
 | Run & test | Test or apply configured templates to all newly detected eligible activities, or test one selected template against an activity URL |
+| Activity logs | Browse successful activity changes retained in daily JSON files |
 
 The batch controls scan the five most recent activities and apply the same seen-history and eligibility rules
 as `main.py`. Test previews generated titles/descriptions without patching activities, changing counters, or
 marking activities as seen. Run updates each eligible unseen activity and records scanned activities as seen.
 The individual-template controls remain available for testing a specific template against a URL.
+Successful updates from either run control or the console command are recorded with their activity ID,
+old/new title and description. The history page shows all retained entries without pagination; daily
+files with no successful updates are not created.
 
 Normal saves are validated by upstream `configure.get_config()` before they touch disk, written atomically, and
 the previous version is kept in `backups/`. Saves carry the file's revision, so a change made elsewhere (hand
@@ -48,6 +52,10 @@ DREEVE_UI_DATA_DIR=./data python wsgi.py     # http://127.0.0.1:8000
 | `DREEVE_UI_USERNAME` / `_PASSWORD` | unset | Enables HTTP Basic auth when both are set (`/healthz` stays open) |
 | `DREEVE_UI_MAP_LAT` / `_LON` / `_ZOOM` | `20` / `0` / `2` | Where the route map opens when a template has no points yet |
 | `DREEVE_UI_MAX_BACKUPS` | `20` | |
+| `DREEVE_LOG_RETENTION_DAYS` | `30` | Initial retention default; a saved Overview setting takes precedence |
+
+Change activity-log retention in Overview > General settings. It defaults to 30 days and
+must be a positive integer.
 
 The route map loads Leaflet from unpkg and tiles from OpenStreetMap, so the browser needs internet access for that
 page. Place search uses the public Nominatim service.
@@ -59,6 +67,7 @@ dreeve_ui/            Flask app (app factory in __init__.py)
   bridge.py           puts vendor/.../src on sys.path, re-roots const.py paths, exposes configure/const
   validation.py       in-memory wrapper around configure.get_config() + per-item checks, placeholders
   config_store.py     atomic writes, backups, revisions, API-key masking
+  activity_log.py     daily JSON history and retention cleanup
   api.py              JSON API (/api/...)   views.py  pages   auth.py  optional Basic auth
   templates/ static/  Jinja pages and vanilla JS (route_map.js = Leaflet wrapper)
 vendor/dreeve_automator/   unmodified upstream source (see VENDORED.md for commit + how to update)
