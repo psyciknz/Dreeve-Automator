@@ -191,6 +191,7 @@ def get_interval_text(
     # [texts] - list of lists of texts.
     in_range_texts_list = []
     else_texts_list = []
+    matched_range = False
     metric, key = placeholder.split(".")
     intervals = getattr(config.markers, metric)[key]
     for interval in intervals:
@@ -206,18 +207,25 @@ def get_interval_text(
         if lower is None and upper is None:
             text_list = else_texts_list
         elif value is not None and bounds_function(lower, upper, value):
+            matched_range = True
             text_list = in_range_texts_list
         else:
             continue
         if is_description and descriptions:
             text_list.append(descriptions)
+        elif is_description and metric == "weather" and titles:
+            text_list.append(titles)
         elif not is_description and titles:
             text_list.append(titles)
     if in_range_texts_list:
         return random.choice(random.choice(in_range_texts_list))
     elif else_texts_list:
         return random.choice(random.choice(else_texts_list))
-    raise RuntimeError
+    if matched_range:
+        text_type = "description" if is_description else "title"
+        raise RuntimeError(
+            f"Matching range for {placeholder} has no {text_type}.")
+    raise RuntimeError(f"No configured range matches {placeholder}.")
 
 
 def get_numeric_text(
@@ -316,12 +324,14 @@ def get_heart_rate_text(
 ) -> str:
     """Returns heart rate zones text outlining time spent in HR Zones 1-5."""
     zone_times = dict.fromkeys(heart_rate_zones, 0)
-    total_time = time_stream[-1]
+    total_time = time_stream[-1] if time_stream else 0
     heart_rate_zones = dict(
         sorted(heart_rate_zones.items(), key=lambda item: item[0],
             reverse=True))
     for i in range(len(heart_rate_stream)):
         duration = time_stream[i] - (0 if i == 0 else time_stream[i-1])
+        if duration <= 0:
+            continue
         heart_rate = heart_rate_stream[i]
         previous_heart_rate = heart_rate if i == 0 else heart_rate_stream[i-1]
         # Treat heart rate change as linear - straight line increase/decrease.
@@ -353,7 +363,7 @@ def get_heart_rate_text(
         duration = (
             seconds_to_mmss(seconds) if seconds < 3600
             else seconds_to_hhmmss(seconds))
-        percentage = seconds / total_time * 100
+        percentage = seconds / total_time * 100 if total_time > 0 else 0
         lines.append(f"Zone {zone}: {duration} ({percentage:.0f}%)")
     return "\n".join(lines)
 
@@ -436,14 +446,14 @@ def get_placeholder_value(
             return value
         case configure.HR_ZONES_PLACEHOLDER:
             if activity_.heart_rate_stream is None:
-                raise RuntimeError
+                raise RuntimeError("Heart-rate data is unavailable.")
             return get_heart_rate_text(
                 activity_.heart_rate_stream, activity_.time_stream,
                 config.heart_rate_zones)
         case "weather":
             weather = get_activity_weather(activity_)
             if weather is None:
-                raise RuntimeError
+                raise RuntimeError("Weather data is unavailable.")
             if placeholder == configure.WEATHER_PLACEHOLDER:
                 return get_weather_text(weather)
             if placeholder == configure.WEATHER_CONDITION_PLACEHOLDER:
@@ -531,9 +541,14 @@ def format_placeholder_string(
         opening_curly_bracket_streak = False
         if placeholder_string[i] == "}" and start_i is not None:
             placeholder = placeholder_string[start_i:i]
-            placeholder_value = get_placeholder_value(
-                activity_, placeholder, config, is_description, counter_values,
-                counter_cache)
+            try:
+                placeholder_value = get_placeholder_value(
+                    activity_, placeholder, config, is_description,
+                    counter_values, counter_cache)
+            except RuntimeError as error:
+                detail = str(error) or "cannot be resolved for this activity."
+                raise RuntimeError(
+                    f"Placeholder {{{placeholder}}}: {detail}") from error
             result.append(placeholder_value)
             start_i = None
             continue
@@ -557,11 +572,18 @@ def generate_text(
         placeholder_strings = [placeholder_strings]
     if counter_cache is None:
         counter_cache = {}
-    for placeholder_string in placeholder_strings:
-        with suppress(RuntimeError):
+    last_error = None
+    for index, placeholder_string in enumerate(placeholder_strings, start=1):
+        try:
             return format_placeholder_string(
                 activity_, placeholder_string, config, is_description,
                 counter_values, counter_cache)
+        except RuntimeError as error:
+            last_error = error
+            logging.warning(
+                "Skipping template alternative %s: %s", index, error)
+    if last_error is not None:
+        raise RuntimeError(str(last_error)) from last_error
     raise RuntimeError
 
 

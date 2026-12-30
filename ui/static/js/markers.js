@@ -26,7 +26,7 @@
     elevation: "Ranges use metres climbed. Leave both bounds blank for a fallback.",
     elevation_per_km: "Ranges use metres climbed per kilometre. Leave both bounds blank for a fallback.",
     cadence: "Ranges use steps per minute. Leave both bounds blank for a fallback.",
-    weather: "Set temperature and wind-speed ranges. Use {weather.temperature} or {weather.wind_speed} in templates for the matching title or description.",
+    weather: "Set temperature and wind-speed ranges. Use {weather.temperature} or {weather.wind_speed} for the matching title or description; when a description is blank, the title is used.",
     counters: "Counter names accept letters, numbers, underscores, and hyphens. The base value increments before use; existing values in counters.json take precedence.",
   };
   const EXAMPLES = {

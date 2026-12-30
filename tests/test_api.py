@@ -519,6 +519,24 @@ class WeatherMarkers(ApiTestCase):
         self.assertEqual(response.status_code, 422)
         self.assertIn("non-negative", response.get_json()["error"])
 
+    def test_title_only_weather_range_title_is_used_as_description_fallback(self):
+        import generate
+
+        config = SimpleNamespace(markers=SimpleNamespace(weather={
+            "temperature": [[15, 18, "Cool"]],
+        }))
+
+        self.assertEqual(
+            generate.get_numeric_text(
+                17.0, "weather.temperature", config, False),
+            "Cool",
+        )
+        self.assertEqual(
+            generate.get_numeric_text(
+                17.0, "weather.temperature", config, True),
+            "Cool",
+        )
+
 
 class WeatherPlaceholderGeneration(unittest.TestCase):
     def test_activity_fetch_does_not_eagerly_request_weather(self):
@@ -597,6 +615,44 @@ class WeatherPlaceholderGeneration(unittest.TestCase):
 
         fetch.assert_called_once_with(
             activity_data.start_date_time, -41.2, 174.8)
+
+
+class HeartRatePlaceholderGeneration(ApiTestCase):
+    def test_hr_zones_skip_zero_duration_samples(self):
+        import generate
+
+        result = generate.get_heart_rate_text(
+            [140, 150], [0, 10],
+            {1: 100, 2: 120, 3: 140, 4: 160, 5: 180},
+        )
+
+        self.assertIn("Zone 3: 00:10 (100%)", result)
+
+    def test_hr_zones_with_no_elapsed_time_show_zero_percent(self):
+        import generate
+
+        result = generate.get_heart_rate_text(
+            [140, 150], [0, 0],
+            {1: 100, 2: 120, 3: 140, 4: 160, 5: 180},
+        )
+
+        self.assertIn("Zone 3: 00:00 (0%)", result)
+
+
+class TemplateAlternativeDiagnostics(ApiTestCase):
+    def test_unavailable_placeholder_is_logged_when_using_fallback(self):
+        import generate
+
+        activity_data = SimpleNamespace(weather=None, weather_loaded=True)
+
+        with self.assertLogs(level="WARNING") as logs:
+            result = generate.generate_text(
+                activity_data, ["Weather: {weather}", "Fallback"],
+                SimpleNamespace())
+
+        self.assertEqual(result, "Fallback")
+        self.assertIn("Placeholder {weather}", logs.output[0])
+        self.assertIn("Weather data is unavailable", logs.output[0])
 
 
 class ActivitySelector(ApiTestCase):
