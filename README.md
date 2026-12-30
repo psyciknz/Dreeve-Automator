@@ -95,7 +95,7 @@ Unsurprisingly, despite its positives, the program currently has countless limit
 - Certain metrics that could also be used are **omitted**, such as power and temperature.
 - The **route matching is strange** and only an approximation. The storage of latitude/longitude numbers instead of visual points is unhelpful.
 - The program requires a Strava Application to work.
-- The **weather** integration feature relies on another project in a **weird** way. This is hard to set up and keep working as it rigidly relies on another external software in a clumsy way.
+- The optional **weather** placeholder uses Open-Meteo and requires GPS coordinates; its free forecast history covers at most 92 days.
 
 ## Disclaimer
 Thanks to https://github.com/leoz0214/Strava-Running-Name-Automation for the basis of this project.   And of course thanks to  https://github.com/dreeveapp/dreeve for being such a good platform to migrate to.

@@ -85,6 +85,7 @@ def validate_marker_value(metric: str, value) -> None:
         "elevation": configure.validate_elevation_markers,
         "elevation_per_km": configure.validate_elevation_per_km_markers,
         "cadence": configure.validate_cadence_markers,
+        "weather": configure.validate_weather_markers,
         "counters": configure.validate_counters,
     }
     with _lock:
@@ -151,8 +152,18 @@ def available_placeholders(data: dict) -> list[dict]:
             if isinstance(key, str):
                 found.append({"placeholder": f"{field.name}.{key}", "group": field.name})
     found.append({"placeholder": configure.WEATHER_PLACEHOLDER, "group": "special"})
+    for placeholder in (
+        configure.WEATHER_CONDITION_PLACEHOLDER,
+        configure.WEATHER_ATTRIBUTION_PLACEHOLDER,
+        configure.WEATHER_TEMPERATURE_VALUE_PLACEHOLDER,
+        configure.WEATHER_WIND_SPEED_VALUE_PLACEHOLDER,
+    ):
+        found.append({"placeholder": placeholder, "group": "special"})
     found.append({
         "placeholder": configure.GEAR_NAME_PLACEHOLDER, "group": "special"})
+    found.extend({
+        "placeholder": placeholder, "group": "location"
+    } for placeholder in configure.LOCATION_PLACEHOLDERS)
     if data.get("hr_zones") is not None:
         found.append({"placeholder": configure.HR_ZONES_PLACEHOLDER, "group": "special"})
     return found
@@ -187,7 +198,14 @@ def meta() -> dict:
         "default_point_radius": configure.DEFAULT_POINT_RADIUS,
         "max_abs_latitude": configure.MAX_ABS_LATITUDE,
         "max_abs_longitude": configure.MAX_ABS_LONGITUDE,
-        "special_placeholders": [configure.WEATHER_PLACEHOLDER, configure.HR_ZONES_PLACEHOLDER],
+        "special_placeholders": [
+            configure.WEATHER_PLACEHOLDER,
+            configure.WEATHER_CONDITION_PLACEHOLDER,
+            configure.WEATHER_ATTRIBUTION_PLACEHOLDER,
+            configure.WEATHER_TEMPERATURE_VALUE_PLACEHOLDER,
+            configure.WEATHER_WIND_SPEED_VALUE_PLACEHOLDER,
+            configure.HR_ZONES_PLACEHOLDER,
+        ],
         "metrics": [f.name for f in dataclasses.fields(configure.Markers)],
         "paths": {"config": str(const.CONFIG_FILE), "data": str(const.DATA_FOLDER)},
     }

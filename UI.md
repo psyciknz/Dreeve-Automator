@@ -9,8 +9,8 @@ upstream `configure.py` / `const.py` directly, so **validation is the automator'
 | Page | |
 |---|---|
 | Overview | Dreeve URL, API key (never sent back to the browser), refresh interval, activity-log retention, heart-rate zones; file status; backup list + restore |
-| Markers | Per-metric JSON editors with format hints and examples (a structured editor is a planned improvement) |
-| Templates | Create / edit / duplicate / delete; title and description alternatives; priority; distance / pace / start-time / assigned-gear restrictions; optional gear assignment; click-to-insert placeholders taken from your markers and Dreeve gear (the `?` beside `gear.name` opens a name/ID reference) |
+| Markers | Range editors for activity metrics and weather temperature/wind speed; counter editor; format hints and examples |
+| Templates | Create / edit / duplicate / delete; title and description alternatives; priority; distance / pace / start-time / assigned-gear restrictions; optional gear assignment; click-to-insert placeholders taken from your markers, Dreeve gear, and activity location (the `?` beside `gear.name` opens a name/ID reference) |
 | Route templates | As above plus a **Leaflet map**: click to add route points, drag to move, per-point radius, a default radius for new points, "apply radius to all", blacklist points, place search |
 | Raw JSON | Edit the file directly (API key masked), validate, optional "save even if validation fails" |
 | Run & test | Test or apply configured templates to all newly detected eligible activities; individually test a template using the editable activity URL dropdown, labeled with each activity's current title, distance, and date/time |

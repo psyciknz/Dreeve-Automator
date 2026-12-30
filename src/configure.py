@@ -23,7 +23,14 @@ MAX_HEART_RATE = 250
 # Hard-coded HR zones / weather string which can be placeholders.
 HR_ZONES_PLACEHOLDER = "hr_zones"
 WEATHER_PLACEHOLDER = "weather"
+WEATHER_CONDITION_PLACEHOLDER = "weather.weather"
+WEATHER_ATTRIBUTION_PLACEHOLDER = "weather.attribution"
+WEATHER_TEMPERATURE_VALUE_PLACEHOLDER = "weather.temperature_value"
+WEATHER_WIND_SPEED_VALUE_PLACEHOLDER = "weather.wind_speed_value"
+WEATHER_RANGE_MARKERS = ("temperature", "wind_speed")
 GEAR_NAME_PLACEHOLDER = "gear.name"
+LOCATION_PLACEHOLDERS = (
+    "location.city", "location.state", "location.country")
 # Latitude/longitude limits, default point radius in metres.
 MAX_ABS_LATITUDE = 90
 MAX_ABS_LONGITUDE = 180
@@ -42,6 +49,7 @@ class Markers:
     elevation: dict[str, list]
     elevation_per_km: dict[str, list]
     cadence: dict[str, list]
+    weather: dict[str, list]
     counters: list[str] | dict[str, int]
 
 
@@ -233,7 +241,8 @@ def validate_markers(
 
 
 def validate_numeric_category(
-    category: list, metric: str, int_only: bool
+    category: list, metric: str, int_only: bool,
+    allow_negative: bool = False,
 ) -> None:
     """Validates a numeric category in the format [min, max, title, (desc)]."""
     if len(category) == 3:
@@ -250,7 +259,7 @@ def validate_numeric_category(
             raise ValueError(f"Min {metric} must be numeric.")
         if int_only and not isinstance(lower, int):
             raise ValueError(f"Min {metric} must be an integer.")
-        if lower < 0:
+        if lower < 0 and not allow_negative:
             raise ValueError(f"Min {metric} must be non-negative")
         if upper is not None:
             if not int_only and not isinstance(upper, numbers.Number):
@@ -354,14 +363,16 @@ def validate_date_category(category: list, metric: str) -> None:
     
 
 def validate_numeric_markers(
-    markers: dict[str, list], metric: str, int_only: bool = False
+    markers: dict[str, list], metric: str, int_only: bool = False,
+    allow_negative: bool = False,
 ) -> None:
     """
     Checks all markers of a numeric metric are valid,
     including distance, moving/elapsed time, elevation etc.
     """
     validate_category_function = (
-        lambda marker: validate_numeric_category(marker, metric, int_only))
+        lambda marker: validate_numeric_category(
+            marker, metric, int_only, allow_negative))
     validate_markers(markers, metric, validate_category_function)
 
 
@@ -419,6 +430,18 @@ def validate_cadence_markers(cadence_markers: dict[str, list]) -> None:
     validate_numeric_markers(cadence_markers, "cadence")
 
 
+def validate_weather_markers(weather_markers: dict[str, list]) -> None:
+    """Checks temperature and wind-speed range markers."""
+    if not isinstance(weather_markers, dict):
+        raise TypeError("Weather markers must be a dictionary.")
+    for metric, marker_ranges in weather_markers.items():
+        if metric not in WEATHER_RANGE_MARKERS:
+            raise ValueError(f"Unknown weather marker {metric!r}.")
+        validate_numeric_markers(
+            {metric: marker_ranges}, metric,
+            allow_negative=metric == "temperature")
+
+
 def valid_placeholder(
     placeholder: str, markers: Markers, has_hr_zones: bool
 ) -> bool:
@@ -428,11 +451,19 @@ def valid_placeholder(
     inside curly brackets, use double curly brackets to escape.
     Format checking is performed to ensure correctness.
     """
-    if placeholder == WEATHER_PLACEHOLDER:
+    if placeholder in (
+        WEATHER_PLACEHOLDER,
+        WEATHER_CONDITION_PLACEHOLDER,
+        WEATHER_ATTRIBUTION_PLACEHOLDER,
+        WEATHER_TEMPERATURE_VALUE_PLACEHOLDER,
+        WEATHER_WIND_SPEED_VALUE_PLACEHOLDER,
+    ):
         return True
     if placeholder == HR_ZONES_PLACEHOLDER:
         return has_hr_zones
     if placeholder == GEAR_NAME_PLACEHOLDER:
+        return True
+    if placeholder in LOCATION_PLACEHOLDERS:
         return True
     if placeholder.count(".") != 1:
         return False
@@ -713,6 +744,9 @@ def get_config() -> Config:
         cadence_markers = markers.get("cadence", {})
         if cadence_markers != {}:
             validate_cadence_markers(cadence_markers)
+        weather_markers = markers.get("weather", {})
+        if weather_markers != {}:
+            validate_weather_markers(weather_markers)
         counter_markers = markers.get("counters",{})
         if counter_markers != {}:
             validate_counters(counter_markers)
@@ -721,7 +755,7 @@ def get_config() -> Config:
             distance_markers, moving_time_markers, elapsed_time_markers,
             pace_markers, start_time_markers, date_markers,
             elevation_markers, elevation_per_km_markers, cadence_markers,
-            counter_markers)
+            weather_markers, counter_markers)
 
     heart_rate_zones = data.get("hr_zones")
     if heart_rate_zones is not None:

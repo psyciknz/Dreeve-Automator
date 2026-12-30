@@ -5,12 +5,13 @@ Also provides the Activity data class for obtaining various activity metrics.
 """
 import datetime as dt
 import logging
-import sqlite3
+import math
 from dataclasses import dataclass
 
+import requests as rq
+
 import dreeve_api
-from const import SEEN_ACTIVITIES_FILE, WEATHER_DB_FILE
-from utils import haversine_distance
+from const import SEEN_ACTIVITIES_FILE
 
 
 GET_ACTIVITIES_URL = "/api/v1/activities"
@@ -28,27 +29,32 @@ ACTIVITY_LIST_PAGE_SIZE = 100
 MAX_SEEN_ACTIVITIES_COUNT = 1000
 # Isoformat date length without time zone info.
 ISO_DATE_LENGTH = len("YYYY-MM-DDTHH:MM:SS")
-# Maximum allowed distance between activity start position
-# and weather forecast lat/long.
-MAX_WEATHER_DISTANCE = 20
-# Weather visibilites int to string as seen in the BBC Weather project.
-VISIBILITIES = {
-    0: "Very Poor", 1: "Poor", 2: "Moderate",
-    3: "Good", 4: "Very Good", 5: "Excellent"
+WEATHER_API_URL = "https://api.open-meteo.com/v1/forecast"
+WEATHER_API_TIMEOUT = 15
+WEATHER_HISTORY_DAYS = 92
+WEATHER_API_FIELDS = (
+    "temperature_2m", "apparent_temperature", "wind_speed_10m",
+    "wind_direction_10m", "relative_humidity_2m", "surface_pressure",
+    "weather_code", "visibility",
+)
+WEATHER_CODES = {
+    0: "Clear Sky", 1: "Mainly Clear", 2: "Partly Cloudy", 3: "Overcast",
+    45: "Fog", 48: "Rime Fog",
+    51: "Light Drizzle", 53: "Moderate Drizzle", 55: "Dense Drizzle",
+    56: "Light Freezing Drizzle", 57: "Dense Freezing Drizzle",
+    61: "Slight Rain", 63: "Moderate Rain", 65: "Heavy Rain",
+    66: "Light Freezing Rain", 67: "Heavy Freezing Rain",
+    71: "Slight Snowfall", 73: "Moderate Snowfall", 75: "Heavy Snowfall",
+    77: "Snow Grains", 80: "Slight Rain Showers",
+    81: "Moderate Rain Showers", 82: "Violent Rain Showers",
+    85: "Slight Snow Showers", 86: "Heavy Snow Showers",
+    95: "Thunderstorm", 96: "Thunderstorm with Slight Hail",
+    99: "Thunderstorm with Heavy Hail",
 }
-# From https://www.metoffice.gov.uk/services/data/datapoint/code-definitions
-WEATHER_TYPES = {
-    0: "Clear Sky", 1: "Sunny", 2: "Partly Cloudy", 3: "Sunny Intervals",
-    5: "Mist", 6: "Fog", 7: "Light Cloud", 8: "Thick Cloud",
-    9: "Light Rain Showers", 10: "Light Rain Showers",
-    11: "Drizzle", 12: "Light Rain", 13: "Heavy Rain Showers",
-    14: "Heavy Rain Showers", 15: "Heavy Rain",
-    16: "Sleet Showers", 17: "Sleet Showers", 18: "Sleet",
-    19: "Hail Showers", 20: "Hail Showers", 21: "Hail",
-    22: "Light Snow Showers", 23: "Light Snow Showers", 24: "Light Snow",
-    25: "Heavy Snow Showers", 26: "Heavy Snow Showers", 27: "Heavy Snow",
-    28: "Thundery Showers", 29: "Thundery Showers", 30: "Thunder"
-}
+WIND_DIRECTIONS = (
+    "N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
+    "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW",
+)
 # Possible auto-generated titles (by time of day, as always seen).
 DEFAULT_TITLES = (
     "Morning Run", "Lunch Run", "Afternoon Run", "Evening Run", "Night Run")
@@ -65,6 +71,8 @@ class Weather:
     humidity: int
     pressure: int
     visibility: str
+    temperature_value: float | None = None
+    wind_speed_value: float | None = None
 
 
 @dataclass
@@ -89,6 +97,10 @@ class Activity:
     weather: Weather | None
     gear_id: str | None = None
     gear_name: str | None = None
+    location_city: str | None = None
+    location_state: str | None = None
+    location_country: str | None = None
+    weather_loaded: bool = False
 
 
 def get_seen_activities() -> set[int]:
@@ -109,46 +121,91 @@ def update_seen_activities(seen_activities: set[int]) -> None:
 def get_weather(
     date_time: dt.datetime, latitude: float, longitude: float
 ) -> Weather | None:
-    """Returns weather data for an activity if available, else None."""
-    if not WEATHER_DB_FILE.is_file():
+    """Fetches the closest hourly Open-Meteo record within one hour."""
+    days_ago = (
+        dt.datetime.now(dt.timezone.utc).date() - date_time.date()).days
+    if days_ago > WEATHER_HISTORY_DAYS:
+        logging.info(
+            "Weather is unavailable for activity date %s; Open-Meteo's "
+            "free forecast history covers only the past %s days.",
+            date_time.date(), WEATHER_HISTORY_DAYS)
         return None
-    timestamp = date_time.replace(tzinfo=dt.timezone.utc).timestamp()
-    with sqlite3.connect(WEATHER_DB_FILE) as conn:
-        cursor = conn.cursor()
-        location_records = cursor.execute(
-            "SELECT location_id, latitude, longitude FROM locations"
-        ).fetchall()
-        min_distance = float("inf")
-        location_id = None
-        for location in location_records:
-            distance = haversine_distance(
-                latitude, longitude, location[1], location[2])
-            if distance <= MAX_WEATHER_DISTANCE and distance < min_distance:
-                min_distance = distance
-                location_id = location[0]
-        if location_id is None:
-            # No suitable location in the database found.
-            return None
-        weather_records = cursor.execute(
-            """
-            SELECT timestamp, temperature, feels_like_temperature,
-            wind_speed, wind_direction, humidity, pressure, visibility,
-            weather_type FROM weather_times
-            WHERE location_id = ? AND ABS(timestamp - ?) < 3600
-            """, (location_id, timestamp)).fetchall()
-    if not weather_records:
-        # No data for the time of the activity obtained.
+
+    params = {
+        "latitude": latitude,
+        "longitude": longitude,
+        "hourly": ",".join(WEATHER_API_FIELDS),
+        "temperature_unit": "celsius",
+        "wind_speed_unit": "mph",
+        "timezone": "auto",
+        "past_days": min(WEATHER_HISTORY_DAYS, max(0, days_ago + 2)),
+        "forecast_days": 1,
+    }
+    try:
+        response = rq.get(
+            WEATHER_API_URL, params=params, timeout=WEATHER_API_TIMEOUT)
+        response.raise_for_status()
+        data = response.json()
+    except rq.RequestException as error:
+        logging.warning(
+            "Open-Meteo weather request failed for activity time %s: %s",
+            date_time.isoformat(), error)
         return None
-    # Select closest time to the activity, and unpack into variables.
+
+    hourly = data.get("hourly") if isinstance(data, dict) else None
+    times = hourly.get("time") if isinstance(hourly, dict) else None
+    if not isinstance(times, list):
+        raise RuntimeError("Open-Meteo returned invalid hourly weather data.")
+    values = {}
+    for field in WEATHER_API_FIELDS:
+        field_values = hourly.get(field)
+        if not isinstance(field_values, list) or len(field_values) != len(times):
+            raise RuntimeError(
+                f"Open-Meteo returned invalid hourly data for {field}.")
+        values[field] = field_values
+
+    activity_time = date_time.replace(tzinfo=None)
+    closest = None
+    for index, value in enumerate(times):
+        if not isinstance(value, str):
+            raise RuntimeError("Open-Meteo returned an invalid hourly timestamp.")
+        try:
+            sample_time = dt.datetime.fromisoformat(value).replace(tzinfo=None)
+        except ValueError as error:
+            raise RuntimeError(
+                "Open-Meteo returned an invalid hourly timestamp.") from error
+        time_difference = abs((sample_time - activity_time).total_seconds())
+        if time_difference >= 3600:
+            continue
+        sample = tuple(values[field][index] for field in WEATHER_API_FIELDS)
+        if any(value is None for value in sample):
+            continue
+        if any(
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+            for value in sample
+        ):
+            raise RuntimeError("Open-Meteo returned invalid weather values.")
+        if closest is None or time_difference < closest[0]:
+            closest = time_difference, sample
+    if closest is None:
+        return None
+
     (
-        _, temperature, feels_like_temperature, wind_speed,
-        wind_direction, humidity, pressure, visibility, weather_type
-    ) = min(weather_records, key=lambda record: abs(timestamp - record[0]))
-    visibility = VISIBILITIES[visibility]
-    weather_type = WEATHER_TYPES[weather_type]
+        temperature, feels_like_temperature, wind_speed, wind_direction,
+        humidity, pressure, weather_code, visibility,
+    ) = closest[1]
+    if not isinstance(weather_code, int) or weather_code not in WEATHER_CODES:
+        raise RuntimeError("Open-Meteo returned an unknown weather code.")
+    wind_direction_index = int((wind_direction % 360 + 11.25) // 22.5) % 16
+    weather_type = WEATHER_CODES[weather_code]
+    visibility_km = visibility / 1000
     return Weather(
-        weather_type, temperature, feels_like_temperature,
-        wind_speed, wind_direction, humidity, pressure, visibility)
+        weather_type, round(temperature), round(feels_like_temperature),
+        round(wind_speed), WIND_DIRECTIONS[wind_direction_index],
+        round(humidity), round(pressure), f"{visibility_km:g} km",
+        temperature_value=temperature, wind_speed_value=wind_speed)
 
 
 def get_gears(session: dreeve_api.ApiSession) -> list[dict]:
@@ -233,6 +290,20 @@ def get_activity(
     pace = moving_time / distance # s/km
     start_date_time = dt.datetime.fromisoformat(
         data[dreeve_api.ACTIVITY_START_DATE_LOCAL_KEY][:ISO_DATE_LENGTH])
+    location = data.get(dreeve_api.ACTIVITY_LOCATION_KEY)
+    if location is not None and not isinstance(location, dict):
+        raise RuntimeError("Dreeve returned an invalid activity location.")
+    location = location or {}
+    location_city = location.get(dreeve_api.LOCATION_CITY_KEY)
+    location_state = location.get(dreeve_api.LOCATION_STATE_KEY)
+    location_country = location.get(dreeve_api.LOCATION_COUNTRY_CODE_KEY)
+    if any(
+        value is not None and not isinstance(value, str)
+        for value in (location_city, location_state, location_country)
+    ):
+        raise RuntimeError("Dreeve returned an invalid activity location.")
+    if location_country is not None:
+        location_country = location_country.upper()
     start_lat_long = data.get(dreeve_api.ACTIVITY_START_LATLNG_KEY)
     elevation = data.get(dreeve_api.ACTIVITY_TOTAL_ELEVATION_GAIN_KEY)
     elevation_per_km = elevation / distance if elevation is not None else None
@@ -278,17 +349,13 @@ def get_activity(
         lat_long_stream = None
         heart_rate_stream = None
         time_stream = None
-    if has_location:
-        weather = get_weather(
-            start_date_time, *data[dreeve_api.ACTIVITY_START_LATLNG_KEY])
-    else:
-        weather = None
     return Activity(
         activity_id, title, description, activity_type, distance, moving_time,
         elapsed_time, pace, start_date_time, start_lat_long,elevation, elevation_per_km,
-        cadence, lat_long_stream, heart_rate_stream, time_stream, weather,
-        gear_id,
-        gear.get(dreeve_api.GEAR_NAME_KEY) if gear else None)
+        cadence, lat_long_stream, heart_rate_stream, time_stream, None,
+        gear_id, gear.get(dreeve_api.GEAR_NAME_KEY) if gear else None,
+        location_city, location_state, location_country,
+        weather_loaded=False)
 
 
 def get_activities(

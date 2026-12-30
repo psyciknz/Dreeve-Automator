@@ -54,15 +54,20 @@ The input is non-trivial, and it is significantly simpler to rely on an example 
     - `description` - the description string (or array of description strings).
         - Works in the **same** way as the title string in general.
         - The example description string introduces two additional placeholders `weather` and `hr_zones`.
-            - `weather` provides weather information on the run based on **another project's data collection**: https://github.com/leoz0214/BBC-Weather-Automation. It relies on available data from this project's database for a suitable hourly recording in a nearby location of the run (within 20 kilometres). It is recommended to unfortunately avoid using this powerful placeholder unless you fully know how it works, and how to adjust the code for it to work in your personal scenario. Included weather information includes:
+            - Weather is fetched only if a template uses a weather placeholder. The Open-Meteo Forecast API supplies the closest hourly record using the activity's start time and GPS coordinates. Weather is unavailable without GPS data, when no sample is available within one hour, or for activities older than 92 days. These are model-based estimates, not local weather-station observations.
+            - `{weather}` preserves the full formatted weather block, including an Open-Meteo attribution link. `{weather.weather}` returns the human-readable condition (for example, `Clear Sky`, `Partly Cloudy`, or `Light Rain`); Open-Meteo represents conditions using WMO weather codes.
+            - `{weather.temperature}` and `{weather.wind_speed}` use the configured ranges under `markers.weather` to return a title or description. Temperature ranges accept negative values and use °C; wind speed ranges use mph. `{weather.temperature_value}` and `{weather.wind_speed_value}` return the measured values in °C and mph, respectively, for composing a custom block. Add `{weather.attribution}` to a custom block to credit Open-Meteo.
+            - The full weather block includes:
                 - Temperature/Feels like temperature (°C)
                 - Weather type (sunny, rainy etc.)
                 - Wind speed (mph) and direction (16-point direction)
                 - Humidity (%)
                 - Pressure (mb)
-                - Visibility (good, poor etc.)
+                - Visibility (km)
+            - Open-Meteo weather data is licensed under CC BY 4.0 and requires attribution. The free API is for non-commercial use; consult [Open-Meteo's terms](https://open-meteo.com/en/terms) before commercial use.
             - `hr_zones` provides information on the time spent in **zones 1 to 5** and the corresponding percentages. It relies on the heart rate zones to be input in this file and the run to have **heart rate data**.
             - `gear.name` provides the name of the activity's currently assigned Dreeve gear. It is unavailable when the activity has no assigned gear or the gear is not returned by Dreeve.
+            - `location.city` and `location.state` provide the activity's Dreeve location fields. `location.country` provides Dreeve's country code in uppercase (for example, `NZ`). Each is unavailable when Dreeve has no value for it.
     - `priority` - an integer determining the priority of a template. Templates with the **smallest integer** of priority will be tried **first** before resorting to the increasing integers. This is also optional and will cause minimum priority (tried last, after any templates with explict priority).
     - `restriction` - an optional further set of rules that narrows down the usage of this template for runs that meet certain **criteria** only:
         - `distance` - only accept runs that fall in a **distance interval** (km), as a **2-array** [min_distance, max_distance] (inclusive), or in any intervals in an **array of 2-arrays** (for non-continuous ranges).
@@ -124,7 +129,6 @@ This program has several external files associated with it. These are seen in th
 - `data/counters.json` - automatically created counter file.  But if you dont want to start at 0 - this file can be edited.
 - `data/log.log` - the **output log file** highlighting successes, warnings and errors. Logging occurs both live in the console and into this file. It is possible to view this file to know what failed, and when it failed.
 - `_seen_activities.txt` - stores a **list of activity IDs** on new lines, representing activities that have **already been seen** by the program and are not to be re-processed. However, it is possible to safely remove activity IDs from the list in case you wish to re-process it anyways for whatever reason. Moving this file is also suitable.
-- Weather Database - this is a path to the **weather database in another project**. The path seen in the source is my personal circumstances for this, not directly linked to this program. If you are interested in being able to use this weather feature in this project, set up the project and set the path to the database of the weather program. For details, consult: https://github.com/leoz0214/BBC-Weather-Automation.
 - `geo.dll` - the **C++ Windows shared library binary for fast point matching**. A list of points is taken (the points or blacklist for a route template) alongside a list of the latitude/longitude points of the activity, and either all points are checked to be reached by at least 1 latitude/longitude co-ordinate, or no points by touched by any latitude/longitude co-ordinate. This is written in C++ since the algorithm can become slow in Python for larger lists of either type (quadratic time complexity), whereas C++ completes this by a large constant factor faster.
 - `geo.so` - the **Linux** equivalent of `geo.dll`.
 

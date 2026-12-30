@@ -367,7 +367,21 @@ def get_weather_text(weather: activity.Weather) -> str:
         f"Wind: {weather.wind_speed}mph (from {weather.wind_direction})",
         f"Humidity: {weather.humidity}%",
         f"Pressure: {weather.pressure}mb",
-        f"Visibility: {weather.visibility}"))
+        f"Visibility: {weather.visibility}",
+        "Weather data by Open-Meteo (rounded/converted): https://open-meteo.com/"))
+
+
+def get_activity_weather(
+    activity_: activity.Activity,
+) -> activity.Weather | None:
+    """Fetches weather once, only when a template requests weather data."""
+    if not activity_.weather_loaded:
+        if activity_.weather is None and activity_.start_lat_long is not None:
+            activity_.weather = activity.get_weather(
+                activity_.start_date_time, *activity_.start_lat_long)
+        activity_.weather_loaded = True
+    return activity_.weather
+
 
 def get_counter_text(
     placeholder: str,
@@ -410,16 +424,50 @@ def get_placeholder_value(
                     raise RuntimeError
                 return activity_.gear_name
             raise RuntimeError
+        case "location":
+            location_values = {
+                "location.city": activity_.location_city,
+                "location.state": activity_.location_state,
+                "location.country": activity_.location_country,
+            }
+            value = location_values.get(placeholder)
+            if value is None:
+                raise RuntimeError
+            return value
         case configure.HR_ZONES_PLACEHOLDER:
             if activity_.heart_rate_stream is None:
                 raise RuntimeError
             return get_heart_rate_text(
                 activity_.heart_rate_stream, activity_.time_stream,
                 config.heart_rate_zones)
-        case configure.WEATHER_PLACEHOLDER:
-            if activity_.weather is None:
+        case "weather":
+            weather = get_activity_weather(activity_)
+            if weather is None:
                 raise RuntimeError
-            return get_weather_text(activity_.weather)
+            if placeholder == configure.WEATHER_PLACEHOLDER:
+                return get_weather_text(weather)
+            if placeholder == configure.WEATHER_CONDITION_PLACEHOLDER:
+                return weather.weather_type
+            if placeholder == configure.WEATHER_ATTRIBUTION_PLACEHOLDER:
+                return (
+                    "Weather data by Open-Meteo (rounded/converted): "
+                    "https://open-meteo.com/")
+            if placeholder == configure.WEATHER_TEMPERATURE_VALUE_PLACEHOLDER:
+                if weather.temperature_value is None:
+                    raise RuntimeError
+                return f"{weather.temperature_value:g}"
+            if placeholder == configure.WEATHER_WIND_SPEED_VALUE_PLACEHOLDER:
+                if weather.wind_speed_value is None:
+                    raise RuntimeError
+                return f"{weather.wind_speed_value:g}"
+            range_values = {
+                "weather.temperature": weather.temperature_value,
+                "weather.wind_speed": weather.wind_speed_value,
+            }
+            if placeholder not in range_values:
+                raise RuntimeError
+            return get_numeric_text(
+                range_values[placeholder], placeholder, config, is_description)
         case "start_time":
             return get_start_time_text(
                 activity_.start_date_time.time(), placeholder,
