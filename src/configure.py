@@ -7,7 +7,7 @@ import itertools
 import json
 import numbers
 import string
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable
 
 from const import CONFIG_FILE
@@ -23,6 +23,7 @@ MAX_HEART_RATE = 250
 # Hard-coded HR zones / weather string which can be placeholders.
 HR_ZONES_PLACEHOLDER = "hr_zones"
 WEATHER_PLACEHOLDER = "weather"
+GEAR_NAME_PLACEHOLDER = "gear.name"
 # Latitude/longitude limits, default point radius in metres.
 MAX_ABS_LATITUDE = 90
 MAX_ABS_LONGITUDE = 180
@@ -58,6 +59,7 @@ class Restriction:
     distance: list[float] | list[list[float]] | None
     pace: list[float] | list[list[float]] | None
     start_time: list[str] | list[list[str]] | None
+    gear: list[str | None] | None = field(default=None, kw_only=True)
 
 
 @dataclass
@@ -73,6 +75,7 @@ class Template:
     description: str | list[str]
     priority: int | None
     restriction: Restriction | None
+    gear_id: str | None = field(default=None, kw_only=True)
 
 
 @dataclass
@@ -429,6 +432,8 @@ def valid_placeholder(
         return True
     if placeholder == HR_ZONES_PLACEHOLDER:
         return has_hr_zones
+    if placeholder == GEAR_NAME_PLACEHOLDER:
+        return True
     if placeholder.count(".") != 1:
         return False
     marker_metric, key = placeholder.split(".")
@@ -543,6 +548,14 @@ def validate_template_restriction(restriction: dict, is_route: bool) -> None:
                     raise ValueError(
                         f"{label} max {metric} must be "
                         f"greater than min {metric}.")
+    gear_restriction = restriction.get("gear")
+    if gear_restriction not in (None, []):
+        if not isinstance(gear_restriction, list):
+            raise TypeError(f"{label} gear restrictions must be an array.")
+        if any(gear is not None and (not isinstance(gear, str) or not gear)
+               for gear in gear_restriction):
+            raise TypeError(
+                f"{label} gear restrictions must contain gear IDs or null.")
     if is_route:
         # Route restrictions also may contain blacklist of points.
         blacklist_points = restriction.get("blacklist")
@@ -581,6 +594,9 @@ def validate_template(
     priority = template.get("priority")
     if priority is not None and not isinstance(priority, int):
         raise TypeError(f"{label} priority must be an integer.")
+    gear_id = template.get("gear_id")
+    if gear_id is not None and (not isinstance(gear_id, str) or not gear_id):
+        raise TypeError(f"{label} gear_id must be a non-empty string.")
     restriction = template.get("restrict")
     if restriction is not None:
         validate_template_restriction(restriction, is_route)
@@ -726,12 +742,13 @@ def get_config() -> Config:
             if restrict is not None:
                 restriction = Restriction(
                     restrict.get("distance"), restrict.get("pace"),
-                    restrict.get("start_time"))
+                    restrict.get("start_time"), gear=restrict.get("gear"))
             else:
                 restriction = None
             template = Template(
                 template["title"], template["description"],
-                template.get("priority"), restriction)
+                template.get("priority"), restriction,
+                gear_id=template.get("gear_id"))
             templates_list.append(template)
         templates = templates_list
 
@@ -751,11 +768,13 @@ def get_config() -> Config:
                     blacklist = [Point(*point) for point in blacklist]
                 restriction = RouteRestriction(
                     restrict.get("distance"), restrict.get("pace"),
-                    restrict.get("start_time"), blacklist)
+                    restrict.get("start_time"), blacklist,
+                    gear=restrict.get("gear"))
             points = [Point(*point) for point in route_template["points"]]
             route_template = RouteTemplate(
                 route_template["title"], route_template["description"],
-                route_template.get("priority"), restriction, points)
+                route_template.get("priority"), restriction, points,
+                gear_id=route_template.get("gear_id"))
             route_templates_list.append(route_template)
         route_templates = route_templates_list
 

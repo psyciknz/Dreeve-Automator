@@ -130,6 +130,8 @@ def passes_restriction(
             for lower, upper in intervals
         ):
             return False
+    if restriction.gear and activity_.gear_id not in restriction.gear:
+        return False
     if restriction.start_time:
         if isinstance(restriction.start_time[0], list):
             start_time_intervals = restriction.start_time
@@ -402,6 +404,12 @@ def get_placeholder_value(
     """
     metric = placeholder.split(".")[0] # metric.key - extract metric
     match metric:
+        case "gear":
+            if placeholder == configure.GEAR_NAME_PLACEHOLDER:
+                if activity_.gear_name is None:
+                    raise RuntimeError
+                return activity_.gear_name
+            raise RuntimeError
         case configure.HR_ZONES_PLACEHOLDER:
             if activity_.heart_rate_stream is None:
                 raise RuntimeError
@@ -540,14 +548,14 @@ def generate_for_template(
     return title, description
 
 
-def generate_title_and_description(
+def generate_title_description_and_template(
     activity_: activity.Activity, config: configure.Config,
     counter_values: dict[str, int] | None = None,
-) -> tuple[str, str]:
+) -> tuple[str, str, configure.Template | configure.RouteTemplate]:
     """
     Given an activity and the config info, a title and description is generated
     using a suitable template if possible. If a title and description cannot
-    be generated, an error is raised.
+    be generated, an error is raised. Returns the template that generated it.
     """
     route_templates = sorted(
                     config.route_templates or [], key=priority_key)
@@ -589,7 +597,7 @@ def generate_title_and_description(
                         activity_, route_template.description, config, True,
                         counter_values,
                         counter_cache=counter_cache)
-                    return title, description
+                    return title, description, route_template
     templates = sorted(config.templates or [], key=priority_key)
     counter_cache = {}
     for template in templates:
@@ -606,7 +614,17 @@ def generate_title_and_description(
             description = generate_text(
                 activity_, template.description, config, True, counter_values,
                 counter_cache=counter_cache)
-            return title, description
+            return title, description, template
     logging.warning(
         f"No suitable template found for activity {activity_.id}, skipping...")
     raise RuntimeError
+
+
+def generate_title_and_description(
+    activity_: activity.Activity, config: configure.Config,
+    counter_values: dict[str, int] | None = None,
+) -> tuple[str, str]:
+    """Generate an activity title and description using the first matching template."""
+    title, description, _ = generate_title_description_and_template(
+        activity_, config, counter_values)
+    return title, description

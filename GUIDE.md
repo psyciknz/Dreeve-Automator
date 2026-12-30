@@ -61,11 +61,14 @@ The input is non-trivial, and it is significantly simpler to rely on an example 
                 - Pressure (mb)
                 - Visibility (good, poor etc.)
             - `hr_zones` provides information on the time spent in **zones 1 to 5** and the corresponding percentages. It relies on the heart rate zones to be input in this file and the run to have **heart rate data**.
+            - `gear.name` provides the name of the activity's currently assigned Dreeve gear. It is unavailable when the activity has no assigned gear or the gear is not returned by Dreeve.
     - `priority` - an integer determining the priority of a template. Templates with the **smallest integer** of priority will be tried **first** before resorting to the increasing integers. This is also optional and will cause minimum priority (tried last, after any templates with explict priority).
     - `restriction` - an optional further set of rules that narrows down the usage of this template for runs that meet certain **criteria** only:
         - `distance` - only accept runs that fall in a **distance interval** (km), as a **2-array** [min_distance, max_distance] (inclusive), or in any intervals in an **array of 2-arrays** (for non-continuous ranges).
         - `pace` - same as distance but for pace (seconds per kilometre).
         - `start_time` - same as the others but for start time (HHMM string).
+        - `gear` - an array of allowed existing gear IDs; use `null` in the array to match activities with no assigned gear.
+    - `gear_id` - an optional Dreeve gear ID to assign when the selected template is applied. Existing activity gear is never overwritten.
 - `route_template` - an extension to the standard templates detailed above but with the additional feature of listing a set of **latitude/longitude points** that must be reached during the run, and a blacklist of points that must not be reached during the run. Route templates have separate priority values, but are always tried before ordinary templates. The only differences between route templates and ordinary templates are:
     - `points` - an **array of latitude/longitude points** that the **run must cover** for the route to be matched. A single lat/long point during the run that reaches a point suffices as touching an input point. The format is **[latitude, longitude, radius]**, where radius is an optional third value to specify the acceptable **margin of error** in metres (since GPS recordings are imperfect). The default radius is 25 metres.
     - `restrict.blacklist` - an additional restriction that specifies an **array of latitude/longitude points** that absolutely **must not be reached** during the run, otherwise the route template will not be used. Otherwise, it works similarly to `points`.

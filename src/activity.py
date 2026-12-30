@@ -16,6 +16,7 @@ from utils import haversine_distance
 GET_ACTIVITIES_URL = "/api/v1/activities"
 GET_ACTIVITY_URL = "/api/v1/activities/{id}"
 GET_ACTIVITY_STREAMS_URL = "/api/v1/activities/{id}/streams"
+GET_GEARS_URL = "/api/v1/gear"
 PATCH_ACTIVITY_URL = "/api/v1/activities/{id}"
 # Maximum number of recent activities to scan.
 RECENT_ACTIVITIES_COUNT = 5
@@ -85,6 +86,8 @@ class Activity:
     heart_rate_stream: list[int] | None
     time_stream: list[int] | None
     weather: Weather | None
+    gear_id: str | None = None
+    gear_name: str | None = None
 
 
 def get_seen_activities() -> set[int]:
@@ -147,8 +150,35 @@ def get_weather(
         wind_speed, wind_direction, humidity, pressure, visibility)
 
 
-def get_activity(activity_id: int | str, session: dreeve_api.ApiSession) -> Activity:
+def get_gears(session: dreeve_api.ApiSession) -> list[dict]:
+    """Fetches the configured athlete's gear list from Dreeve."""
+    data = dreeve_api.get(
+        session, GET_GEARS_URL, validate_function=dreeve_api.is_status_200
+    ).json()
+    gears = data.get("gear") if isinstance(data, dict) else None
+    if not isinstance(gears, list):
+        raise RuntimeError("Dreeve returned an invalid gear list.")
+    if any(
+        not isinstance(gear, dict)
+        or not isinstance(gear.get(dreeve_api.GEAR_ID_KEY), str)
+        or not isinstance(gear.get(dreeve_api.GEAR_NAME_KEY), str)
+        for gear in gears
+    ):
+        raise RuntimeError("Dreeve returned an invalid gear entry.")
+    return gears
+
+
+def get_activity(
+    activity_id: int | str,
+    session: dreeve_api.ApiSession,
+    gears: list[dict] | None = None,
+) -> Activity:
     """Fetches detailed activity info and returns an Activity object."""
+    if gears is None:
+        gears = get_gears(session)
+    gear_by_id = {
+        gear[dreeve_api.GEAR_ID_KEY]: gear for gear in gears
+    }
     url = GET_ACTIVITY_URL.format(id=activity_id)
     data = dreeve_api.get(
         session, url, validate_function=dreeve_api.is_status_200).json()
@@ -168,6 +198,8 @@ def get_activity(activity_id: int | str, session: dreeve_api.ApiSession) -> Acti
         data[dreeve_api.ACTIVITY_AVERAGE_CADENCE_KEY] * 2
         if data.get(dreeve_api.ACTIVITY_AVERAGE_CADENCE_KEY) is not None
         else None) # One -> both feet steps.
+    gear_id = data.get(dreeve_api.ACTIVITY_GEAR_ID_KEY)
+    gear = gear_by_id.get(gear_id)
 
     stream_url = GET_ACTIVITY_STREAMS_URL.format(id=activity_id)
     keys = []
@@ -212,7 +244,9 @@ def get_activity(activity_id: int | str, session: dreeve_api.ApiSession) -> Acti
     return Activity(
         activity_id, title, description, activity_type, distance, moving_time,
         elapsed_time, pace, start_date_time, start_lat_long,elevation, elevation_per_km,
-        cadence, lat_long_stream, heart_rate_stream, time_stream, weather)
+        cadence, lat_long_stream, heart_rate_stream, time_stream, weather,
+        gear_id,
+        gear.get(dreeve_api.GEAR_NAME_KEY) if gear else None)
 
 
 def get_activities(
@@ -225,6 +259,7 @@ def get_activities(
     response = dreeve_api.get(
         session, GET_ACTIVITIES_URL, params,
         dreeve_api.is_status_200).json()
+    gears = get_gears(session)
     seen_activities = get_seen_activities()
     activities = []
     for activity_dict in response['activities']:
@@ -232,8 +267,8 @@ def get_activities(
         if activity_id in seen_activities:
             continue
         seen_activities.add(activity_id)
-        activity = get_activity(activity_id, session)
-        activities.append(activity)
+        activity_data = get_activity(activity_id, session, gears)
+        activities.append(activity_data)
     if activities and mark_seen:
         update_seen_activities(seen_activities)
     return activities
@@ -269,7 +304,7 @@ def can_process_activity(activity: Activity) -> bool:
 
 def update_activity(
     activity_id: int | str, title: str, description: str,
-    session: dreeve_api.ApiSession
+    session: dreeve_api.ApiSession, gear_id: str | None = None
 ) -> None:
     """
     Updates an activity with a given ID by setting its title and description
@@ -277,6 +312,8 @@ def update_activity(
     """
     url = PATCH_ACTIVITY_URL.format(id=activity_id)
     data = {"name": title, "description": description}
+    if gear_id is not None:
+        data[dreeve_api.ACTIVITY_GEAR_ID_KEY] = gear_id
     dreeve_api.patch(
         session, url, data, dreeve_api.is_status_200)
     logging.info(

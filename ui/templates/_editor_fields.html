@@ -17,6 +17,9 @@
     <input type="number" id="f-priority" step="1" placeholder="none">
     <small class="muted">Lower number is tried first; blank is tried last.</small>
   </label>
+  <label class="field">Assign gear if none is already assigned
+    <select id="f-gear"></select>
+  </label>
 
   <fieldset>
     <legend>Only apply when&hellip; <small class="muted">(leave empty for no restriction)</small></legend>
@@ -32,5 +35,9 @@
       <span class="label">Start time</span>
       <div id="r-start_time"></div>
     </div>
+    <label class="field">Existing assigned gear
+      <small class="muted">Select gear values that allow this template; include unassigned gear if needed.</small>
+      <select id="r-gear" multiple size="4"></select>
+    </label>
   </fieldset>
 </div>

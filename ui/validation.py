@@ -151,6 +151,8 @@ def available_placeholders(data: dict) -> list[dict]:
             if isinstance(key, str):
                 found.append({"placeholder": f"{field.name}.{key}", "group": field.name})
     found.append({"placeholder": configure.WEATHER_PLACEHOLDER, "group": "special"})
+    found.append({
+        "placeholder": configure.GEAR_NAME_PLACEHOLDER, "group": "special"})
     if data.get("hr_zones") is not None:
         found.append({"placeholder": configure.HR_ZONES_PLACEHOLDER, "group": "special"})
     return found

@@ -278,8 +278,43 @@ class Templates(ApiTestCase):
         names = [p["placeholder"] for p in self.client.get("/api/placeholders").get_json()["placeholders"]]
         self.assertIn("distance.category", names)
         self.assertIn("counters.total", names)
+        self.assertIn("gear.name", names)
         self.assertIn("weather", names)
         self.assertNotIn("hr_zones", names)
+
+    def test_gear_restrictions_and_assignment_are_validated(self):
+        self.seed()
+        item = {
+            "title": "Run",
+            "description": "",
+            "gear_id": "gear-assignment",
+            "restrict": {"gear": [None, "gear-allowed"]},
+        }
+
+        created = self.post("/api/templates", item)
+
+        self.assertEqual(created.status_code, 201, created.get_json())
+        self.assertEqual(
+            self.client.get("/api/templates").get_json()["items"][0], item)
+        invalid = self.post("/api/templates", {
+            "title": "Invalid", "description": "",
+            "restrict": {"gear": [""]},
+        })
+        self.assertEqual(invalid.status_code, 422)
+
+
+class GearApi(ApiTestCase):
+    def test_gear_list_uses_configured_dreeve_session(self):
+        self.seed()
+        import activity
+
+        gears = [{"id": "gear-one", "name": "Daily shoes", "type": "imported"}]
+        with patch.object(activity, "get_gears", return_value=gears) as get_gears:
+            response = self.client.get("/api/gears")
+
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(response.get_json()["gears"], gears)
+        self.assertEqual(get_gears.call_count, 1)
 
 
 class RouteTemplates(ApiTestCase):
@@ -453,6 +488,70 @@ class SingleTemplateRun(ApiTestCase):
             "new_description": "Updated description",
         })
 
+    def test_gear_placeholder_and_assignment_apply_only_when_unassigned(self):
+        self.seed(templates=[{
+            "title": "{gear.name}",
+            "description": "",
+            "gear_id": "gear-template",
+        }])
+        import activity
+
+        unassigned = self.fake_activity()
+        unassigned.gear_name = "Trail shoes"
+        assigned = self.fake_activity()
+        assigned.gear_id = "gear-existing"
+        assigned.gear_name = "Old shoes"
+        with (
+            patch.object(
+                activity, "get_activity", side_effect=[unassigned, assigned]),
+            patch.object(activity, "update_activity") as update_activity,
+        ):
+            request = {
+                "activity_url": self.activity_url,
+                "template_type": "templates",
+                "template_index": 0,
+                "action": "run",
+            }
+            first = self.post("/api/run", request)
+            second = self.post("/api/run", request)
+
+        self.assertEqual(first.status_code, 200, first.get_json())
+        self.assertEqual(first.get_json()["proposed"]["title"], "Trail shoes")
+        self.assertEqual(second.status_code, 200, second.get_json())
+        self.assertEqual(second.get_json()["proposed"]["title"], "Old shoes")
+        self.assertEqual(
+            [call.kwargs["gear_id"] for call in update_activity.call_args_list],
+            ["gear-template", None],
+        )
+
+    def test_existing_gear_restriction_controls_template_match(self):
+        self.seed(templates=[{
+            "title": "Allowed gear",
+            "description": "",
+            "restrict": {"gear": ["gear-allowed"]},
+        }])
+        import activity
+
+        rejected = self.fake_activity()
+        rejected.gear_id = "gear-other"
+        accepted = self.fake_activity()
+        accepted.gear_id = "gear-allowed"
+        with patch.object(
+            activity, "get_activity", side_effect=[rejected, accepted],
+        ):
+            request = {
+                "activity_url": self.activity_url,
+                "template_type": "templates",
+                "template_index": 0,
+                "action": "test",
+            }
+            not_matched = self.post("/api/run", request)
+            matched = self.post("/api/run", request)
+
+        self.assertEqual(not_matched.status_code, 422)
+        self.assertEqual(matched.status_code, 200, matched.get_json())
+        self.assertEqual(matched.get_json()["proposed"]["title"], "Allowed gear")
+
     def test_batch_test_previews_unseen_activities_without_side_effects(self):
         self.seed(
             markers={"counters": {"total": 99}},
@@ -585,13 +684,22 @@ class SingleTemplateRun(ApiTestCase):
         with patch.object(dreeve_api, "patch") as patch_activity:
             activity.update_activity(
                 "activity-sample", "New title", "New description", session)
+            activity.update_activity(
+                "activity-sample", "New title", "New description", session,
+                gear_id="gear-sample")
 
+        calls = patch_activity.call_args_list
         self.assertEqual(
-            patch_activity.call_args.args[1:3],
+            calls[0].args[1:3],
             (
                 "/api/v1/activities/activity-sample",
                 {"name": "New title", "description": "New description"},
             ),
+        )
+        self.assertEqual(
+            calls[1].args[2],
+            {"name": "New title", "description": "New description",
+             "gearId": "gear-sample"},
         )
 
 

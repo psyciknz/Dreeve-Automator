@@ -19,6 +19,7 @@
   let fields = null;                          // editor widgets
   let routeMap = null;
   let meta = null;
+  let gearCache = null;
 
   // ---- small editor widgets --------------------------------------------
   function stringList(container, values, multiline) {
@@ -95,6 +96,50 @@
       }, p.placeholder)));
   }
 
+  async function renderGearControls(item) {
+    let loadError = null;
+    if (gearCache === null) {
+      try {
+        const { gears } = await api("GET", "/api/gears");
+        gearCache = gears;
+      } catch (err) {
+        gearCache = [];
+        loadError = err;
+      }
+    }
+
+    const assignment = $("#f-gear");
+    const assignmentOptions = [el("option", { value: "" }, "Do not assign gear")];
+    const assignable = gearCache.filter((gear) => !gear.isRetired);
+    for (const gear of assignable) {
+      assignmentOptions.push(el("option", { value: gear.id }, gear.name));
+    }
+    if (item.gear_id && !gearCache.some((gear) => gear.id === item.gear_id)) {
+      assignmentOptions.push(el("option", { value: item.gear_id }, `Unavailable gear (${item.gear_id})`));
+    }
+    assignment.replaceChildren(...assignmentOptions);
+    assignment.value = item.gear_id || "";
+
+    const restriction = $("#r-gear");
+    const selected = toList(item.restrict?.gear).map((gear) =>
+      gear == null ? "__unassigned__" : gear);
+    const restrictionOptions = [
+      el("option", { value: "__unassigned__" }, "No gear assigned"),
+      ...gearCache.map((gear) => el("option", { value: gear.id },
+        gear.name + (gear.isRetired ? " (retired)" : ""))),
+    ];
+    for (const gear of selected) {
+      if (gear !== "__unassigned__" && !gearCache.some((entry) => entry.id === gear)) {
+        restrictionOptions.push(el("option", { value: gear }, `Unavailable gear (${gear})`));
+      }
+    }
+    restriction.replaceChildren(...restrictionOptions);
+    for (const option of restriction.options) {
+      option.selected = selected.includes(option.value);
+    }
+    if (loadError) throw loadError;
+  }
+
   // ---- editor ----------------------------------------------------------
   async function openEditor(index) {
     if (isRoute && !routeMap) {
@@ -104,7 +149,7 @@
     }
     editingIndex = index;
     const item = index === null
-      ? { title: "", description: "", priority: null, restrict: {}, points: [] }
+      ? { title: "", description: "", priority: null, gear_id: null, restrict: {}, points: [] }
       : items[index];
     $("#editor-title").textContent = (index === null ? "New " : "Edit ") + noun;
     showError(formError, "");
@@ -118,6 +163,7 @@
       start_time: rangeList($("#r-start_time"), toRanges(restrict.start_time), "time"),
     };
     $("#f-priority").value = item.priority ?? "";
+    try { await renderGearControls(item); } catch (err) { toast(err.message, "error"); }
 
     listView.hidden = true;
     editorView.hidden = false;
@@ -144,12 +190,17 @@
     const priorityText = $("#f-priority").value.trim();
     item.priority = priorityText === "" ? null : Number(priorityText);
     if (Number.isNaN(item.priority)) throw new Error("Priority must be a whole number.");
+    const gearId = $("#f-gear").value;
+    if (gearId) item.gear_id = gearId;
 
     const restrict = {};
     for (const key of ["distance", "pace", "start_time"]) {
       const ranges = fields[key].get();
       if (ranges.length) restrict[key] = ranges;
     }
+    const gearRestrictions = [...$("#r-gear").selectedOptions].map((option) =>
+      option.value === "__unassigned__" ? null : option.value);
+    if (gearRestrictions.length) restrict.gear = gearRestrictions;
     if (isRoute) {
       const blacklist = routeMap.getPoints("blacklist").map((p) => [p.lat, p.lon, p.radius]);
       if (blacklist.length) restrict.blacklist = blacklist;
@@ -190,6 +241,8 @@
     if (restrict.pace?.length) out.push(el("span", { class: "badge" }, "pace " + describeRanges(restrict.pace, " s/km")));
     if (restrict.start_time?.length) out.push(el("span", { class: "badge" },
       "time " + toRanges(restrict.start_time).map(([a, b]) => `${toTimeInput(a)}–${toTimeInput(b)}`).join(", ")));
+    if (item.gear_id) out.push(el("span", { class: "badge" }, "assign gear if unassigned"));
+    if (restrict.gear?.length) out.push(el("span", { class: "badge" }, `gear restriction ${restrict.gear.length}`));
     if (restrict.blacklist?.length) out.push(el("span", { class: "badge" }, `${restrict.blacklist.length} blacklisted`));
     return out;
   }

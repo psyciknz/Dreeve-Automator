@@ -13,6 +13,7 @@ REQUEST_TIMEOUT = 30
 
 ACTIVITY_NAME_KEY = "name"
 ACTIVITY_DESCRIPTION_KEY = "description"
+ACTIVITY_GEAR_ID_KEY = "gearId"
 ACTIVITY_TYPE_KEY = "sportType"
 ACTIVITY_DISTANCE_KEY = "distanceInMeter"
 ACTIVITY_MOVING_TIME_KEY = "movingTimeInSeconds"
@@ -26,6 +27,8 @@ ACTIVITY_STREAM_LATLNG_KEY = "latlng"
 ACTIVITY_STREAM_HEARTRATE_KEY = "heartRate"
 ACTIVITY_STREAM_TIME_KEY = "timeInSeconds"
 ACTIVITY_STREAM_DATA_KEY = "latLng"
+GEAR_ID_KEY = "id"
+GEAR_NAME_KEY = "name"
 
 class ApiSession(rq.Session):
     """Requests session that resolves relative URLs against a configured API."""
