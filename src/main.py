@@ -30,12 +30,15 @@ def main() -> None:
         if not activity.can_process_activity(activity_):
             continue
         try:
-            title, description = (
-                generate.generate_title_and_description(activity_, config))
+            title, description, template = (
+                generate.generate_title_description_and_template(
+                    activity_, config))
         except RuntimeError:
             continue
         activity.update_activity(
-            activity_.id, title, description, session)
+            activity_.id, title, description, session,
+            gear_id=(
+                template.gear_id if not activity_.gear_id else None))
     
     if activities:
         logging.info("New activities processed and any renames applied.")

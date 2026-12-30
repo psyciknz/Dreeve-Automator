@@ -12,7 +12,9 @@ DEFAULT_MAX_REQUEST_ATTEMPTS = 3
 REQUEST_TIMEOUT = 30
 
 ACTIVITY_NAME_KEY = "name"
+ACTIVITY_ID_KEY = "id"
 ACTIVITY_DESCRIPTION_KEY = "description"
+ACTIVITY_GEAR_ID_KEY = "gearId"
 ACTIVITY_TYPE_KEY = "sportType"
 ACTIVITY_DISTANCE_KEY = "distanceInMeter"
 ACTIVITY_MOVING_TIME_KEY = "movingTimeInSeconds"
@@ -22,10 +24,16 @@ ACTIVITY_TOTAL_ELEVATION_GAIN_KEY = "elevationInMeter"
 ACTIVITY_AVERAGE_CADENCE_KEY = "averageCadence"
 ACTIVITY_HAS_HEARTRATE_KEY = "averageHeartRate"
 ACTIVITY_START_LATLNG_KEY = "startLatLng"
+ACTIVITY_LOCATION_KEY = "location"
 ACTIVITY_STREAM_LATLNG_KEY = "latlng"
 ACTIVITY_STREAM_HEARTRATE_KEY = "heartRate"
 ACTIVITY_STREAM_TIME_KEY = "timeInSeconds"
 ACTIVITY_STREAM_DATA_KEY = "latLng"
+GEAR_ID_KEY = "id"
+GEAR_NAME_KEY = "name"
+LOCATION_CITY_KEY = "city"
+LOCATION_STATE_KEY = "state"
+LOCATION_COUNTRY_CODE_KEY = "countryCode"
 
 class ApiSession(rq.Session):
     """Requests session that resolves relative URLs against a configured API."""

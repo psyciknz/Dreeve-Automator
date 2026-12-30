@@ -12,10 +12,22 @@
   <div class="field">
     <span class="label">Placeholders <small class="muted">(click to insert at the cursor)</small></span>
     <div id="chips" class="chips"></div>
+    <dialog id="gear-reference-dialog" aria-labelledby="gear-reference-title">
+      <h2 id="gear-reference-title">Dreeve gear reference</h2>
+      <p class="muted">
+        Clicking <code>{gear.name}</code> inserts the gear's name in the generated title or
+        description. Gear IDs are used for assignment and restrictions, not inserted as text.
+      </p>
+      <div id="gear-reference-list" class="gear-reference-list"></div>
+      <form method="dialog" class="actions"><button>Close</button></form>
+    </dialog>
   </div>
   <label class="narrow">Priority
     <input type="number" id="f-priority" step="1" placeholder="none">
     <small class="muted">Lower number is tried first; blank is tried last.</small>
+  </label>
+  <label class="field">Assign gear if none is already assigned
+    <select id="f-gear"></select>
   </label>
 
   <fieldset>
@@ -32,5 +44,9 @@
       <span class="label">Start time</span>
       <div id="r-start_time"></div>
     </div>
+    <label class="field">Existing assigned gear
+      <small class="muted">Select gear values that allow this template; include unassigned gear if needed.</small>
+      <select id="r-gear" multiple size="4"></select>
+    </label>
   </fieldset>
 </div>

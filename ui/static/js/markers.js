@@ -11,6 +11,9 @@
     elevation: "Elevation",
     elevation_per_km: "Elevation per Kilometre",
     cadence: "Cadence",
+    weather: "Weather Ranges",
+    weather_temperature: "Temperature",
+    weather_wind_speed: "Wind Speed",
     counters: "Counters",
   };
   const HINTS = {
@@ -23,6 +26,7 @@
     elevation: "Ranges use metres climbed. Leave both bounds blank for a fallback.",
     elevation_per_km: "Ranges use metres climbed per kilometre. Leave both bounds blank for a fallback.",
     cadence: "Ranges use steps per minute. Leave both bounds blank for a fallback.",
+    weather: "Set temperature and wind-speed ranges. Use {weather.temperature} or {weather.wind_speed} for the matching title or description; when a description is blank, the title is used.",
     counters: "Counter names accept letters, numbers, underscores, and hyphens. The base value increments before use; existing values in counters.json take precedence.",
   };
   const EXAMPLES = {
@@ -45,8 +49,15 @@
     elevation: "m",
     elevation_per_km: "m/km",
     cadence: "steps/min",
+    weather_temperature: "°C",
+    weather_wind_speed: "mph",
   };
   const INTEGER_METRICS = new Set(["moving_time", "elapsed_time"]);
+  const NEGATIVE_METRICS = new Set(["weather_temperature"]);
+  const WEATHER_EXAMPLE = {
+    temperature: [[-100, 8, "Cold"], [8, 18, "Cool"], [18, 25, "Warm"], [25, null, "Hot"]],
+    wind_speed: [[0, 10, "Calm"], [10, 25, "Breezy"], [25, null, "Windy"]],
+  };
 
   const root = $("#markers");
   let markers = {};
@@ -161,14 +172,20 @@
       inputs.push(from, to);
     } else {
       const step = INTEGER_METRICS.has(metric) ? "1" : "any";
-      const min = el("input", {
-        type: "number", min: "0", step, placeholder: "Min",
+      const minAttributes = {
+        type: "number", step, placeholder: "Min",
         "aria-label": `Minimum ${LABELS[metric].toLowerCase()}`,
-      });
-      const max = el("input", {
-        type: "number", min: "0", step, placeholder: "No maximum",
+      };
+      const maxAttributes = {
+        type: "number", step, placeholder: "No maximum",
         "aria-label": `Maximum ${LABELS[metric].toLowerCase()}`,
-      });
+      };
+      if (!NEGATIVE_METRICS.has(metric)) {
+        minAttributes.min = "0";
+        maxAttributes.min = "0";
+      }
+      const min = el("input", minAttributes);
+      const max = el("input", maxAttributes);
       min.value = category[0] ?? "";
       max.value = category[1] ?? "";
       inputs.push(min, max);
@@ -212,11 +229,17 @@
         }
         const min = minText === "" ? null : Number(minText);
         const max = maxText === "" ? null : Number(maxText);
-        if (min !== null && (!Number.isFinite(min) || min < 0)) {
-          throw new Error(`Minimum ${LABELS[metric].toLowerCase()} must be a non-negative number.`);
+        if (min !== null && (!Number.isFinite(min) ||
+            (!NEGATIVE_METRICS.has(metric) && min < 0))) {
+          const requirement = NEGATIVE_METRICS.has(metric)
+            ? "a number" : "a non-negative number";
+          throw new Error(`Minimum ${LABELS[metric].toLowerCase()} must be ${requirement}.`);
         }
-        if (max !== null && (!Number.isFinite(max) || max < 0)) {
-          throw new Error(`Maximum ${LABELS[metric].toLowerCase()} must be a non-negative number.`);
+        if (max !== null && (!Number.isFinite(max) ||
+            (!NEGATIVE_METRICS.has(metric) && max < 0))) {
+          const requirement = NEGATIVE_METRICS.has(metric)
+            ? "a number" : "a non-negative number";
+          throw new Error(`Maximum ${LABELS[metric].toLowerCase()} must be ${requirement}.`);
         }
         if (INTEGER_METRICS.has(metric) &&
             ((min !== null && !Number.isInteger(min)) || (max !== null && !Number.isInteger(max)))) {
@@ -471,8 +494,83 @@
       el("div", { class: "actions" }, saveButton, exampleButton, revertButton));
   }
 
+  function weatherCard() {
+    const metric = "weather";
+    const err = el("div", { class: "form-error", hidden: true });
+    const temperature = rangeTable("weather_temperature");
+    const windSpeed = rangeTable("weather_wind_speed");
+
+    function render(value) {
+      if (value == null) value = {};
+      if (typeof value !== "object" || Array.isArray(value)) {
+        throw new Error("Weather markers must be an object.");
+      }
+      const unknown = Object.keys(value).filter(
+        key => !["temperature", "wind_speed"].includes(key));
+      if (unknown.length) {
+        throw new Error(`Unknown weather marker: ${unknown.join(", ")}.`);
+      }
+      const temperatures = value.temperature ?? [];
+      const winds = value.wind_speed ?? [];
+      if (!Array.isArray(temperatures) || !Array.isArray(winds)) {
+        throw new Error("Weather marker ranges must be arrays.");
+      }
+      temperature.replace(temperatures);
+      windSpeed.replace(winds);
+    }
+
+    function refresh(value) {
+      try {
+        render(value);
+        showError(err, "");
+        saveButton.disabled = false;
+      } catch (e) {
+        showError(err, e.message);
+        saveButton.disabled = true;
+      }
+    }
+
+    const saveButton = el("button", {
+      type: "button", class: "primary",
+      onclick: () => {
+        const value = {};
+        const temperatureRanges = temperature.collect();
+        const windRanges = windSpeed.collect();
+        if (temperatureRanges.length) value.temperature = temperatureRanges;
+        if (windRanges.length) value.wind_speed = windRanges;
+        persist(metric, Object.keys(value).length ? value : null, err, render);
+      },
+    }, "Save");
+    const exampleButton = el("button", {
+      type: "button", onclick: () => refresh(WEATHER_EXAMPLE),
+    }, "Insert example");
+    const revertButton = el("button", {
+      type: "button", onclick: () => refresh(markers[metric] ?? {}),
+    }, "Revert");
+    refresh(markers[metric] ?? {});
+
+    return el("section", { class: "card" },
+      el("h2", {}, LABELS[metric]),
+      el("p", { class: "muted" }, HINTS[metric]),
+      el("h3", {}, "Temperature ranges (°C)"),
+      el("div", { class: "marker-table-wrap" }, temperature.element),
+      el("button", {
+        type: "button", class: "link",
+        onclick: () => temperature.addRange(),
+      }, "+ Add temperature range"),
+      el("h3", {}, "Wind speed ranges (mph)"),
+      el("div", { class: "marker-table-wrap" }, windSpeed.element),
+      el("button", {
+        type: "button", class: "link",
+        onclick: () => windSpeed.addRange(),
+      }, "+ Add wind speed range"),
+      err,
+      el("div", { class: "actions" }, saveButton, exampleButton, revertButton));
+  }
+
   function card(metric) {
     if (metric === "counters") return countersCard();
+    if (metric === "weather") return weatherCard();
     return namedMarkerCard(metric);
   }
 

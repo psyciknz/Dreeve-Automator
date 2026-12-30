@@ -17,7 +17,10 @@ from .validation import (
     available_placeholders, config_warnings, item_error, meta,
     normalize_item, validate_config, validate_marker_value,
 )
-from .runner import DreeveApiError, run_all_activities, run_template
+from .runner import (
+    DreeveApiError, get_activities_for_selector, list_gears,
+    run_all_activities, run_template,
+)
 
 api = Blueprint("api", __name__, url_prefix="/api")
 
@@ -137,6 +140,18 @@ def get_meta():
 @api.get("/placeholders")
 def placeholders():
     return _respond({"placeholders": available_placeholders(_load())})
+
+
+@api.get("/gears")
+def gears():
+    return _respond({"gears": list_gears(_load())})
+
+
+@api.get("/activities")
+def activities_for_selector():
+    return _respond({
+        "activities": get_activities_for_selector(_load()),
+    })
 
 
 @api.post("/validate")

@@ -19,8 +19,13 @@
 <section class="card">
   <h2>Test an individual template</h2>
   <label for="activity-url">Dreeve activity URL</label>
-  <input type="url" id="activity-url" required
+  <input type="url" id="activity-url" list="activity-options" required
+    autocomplete="off"
     placeholder="https://dreeve.example/activities/activity-<id>">
+  <datalist id="activity-options"></datalist>
+  <p id="activity-list-status" class="muted">
+    Choose an activity or enter a Dreeve activity URL. Options show title, distance, and date/time.
+  </p>
   <p class="muted">Preview one selected template without patching the activity or saving counter changes.</p>
   <div class="form-error" id="run-error" hidden></div>
 </section>

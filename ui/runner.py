@@ -33,6 +33,52 @@ def activity_id_from_url(activity_url: str) -> str:
     return segments[-1]
 
 
+def list_gears(data: dict) -> list[dict]:
+    """Fetch Dreeve gear for the template editor."""
+    url = data.get("dreeve_url")
+    api_key = data.get("dreeve_api_key")
+    if not isinstance(url, str) or not url.strip():
+        raise ConfigInvalid("Set the Dreeve URL before loading gear.")
+    if not isinstance(api_key, str) or not api_key.strip():
+        raise ConfigInvalid("Set the Dreeve API key before loading gear.")
+
+    import activity
+    import dreeve_api
+
+    session = dreeve_api.create_session(url, api_key)
+    try:
+        return activity.get_gears(session)
+    except (requests.RequestException, RuntimeError) as exc:
+        raise DreeveApiError(f"Could not fetch gear: {exc}") from exc
+
+
+def get_activities_for_selector(data: dict) -> list[dict]:
+    """Fetch all activities and format editable selector options."""
+    url = data.get("dreeve_url")
+    api_key = data.get("dreeve_api_key")
+    if not isinstance(url, str) or not url.strip():
+        raise ConfigInvalid("Set the Dreeve URL before loading activities.")
+    if not isinstance(api_key, str) or not api_key.strip():
+        raise ConfigInvalid("Set the Dreeve API key before loading activities.")
+
+    import activity
+    import dreeve_api
+
+    session = dreeve_api.create_session(url, api_key)
+    try:
+        summaries = activity.get_activity_summaries(session)
+    except (requests.RequestException, RuntimeError) as exc:
+        raise DreeveApiError(f"Could not fetch activities: {exc}") from exc
+
+    base_url = url.rstrip("/")
+    return [{
+        "url": f"{base_url}/activities/{summary['id']}",
+        "label": (
+            f"{summary['title']} - {summary['distance_km']:.1f} km - "
+            f"{summary['start_date_time']}")
+    } for summary in summaries]
+
+
 def run_template(
     data: dict,
     activity_url: str,
@@ -74,7 +120,11 @@ def run_template(
 
     if action == "run":
         try:
-            activity.update_activity(activity_id, title, description, session)
+            activity.update_activity(
+                activity_id, title, description, session,
+                gear_id=(
+                    template.gear_id
+                    if not getattr(activity_data, "gear_id", None) else None))
         except (requests.RequestException, RuntimeError) as exc:
             raise DreeveApiError(f"Could not update activity: {exc}") from exc
 
@@ -129,8 +179,9 @@ def run_all_activities(data: dict, action: str) -> dict:
 
         eligible_count += 1
         try:
-            title, description = generate.generate_title_and_description(
-                activity_data, config, counter_values)
+            title, description, template = (
+                generate.generate_title_description_and_template(
+                    activity_data, config, counter_values))
         except RuntimeError as exc:
             result["reason"] = str(exc) or "No suitable template could generate an update."
             results.append(result)
@@ -139,7 +190,11 @@ def run_all_activities(data: dict, action: str) -> dict:
         result["proposed"] = {"title": title, "description": description}
         if action == "run":
             try:
-                activity.update_activity(activity_data.id, title, description, session)
+                activity.update_activity(
+                    activity_data.id, title, description, session,
+                    gear_id=(
+                        template.gear_id
+                        if not getattr(activity_data, "gear_id", None) else None))
             except (requests.RequestException, RuntimeError) as exc:
                 result["status"] = "error"
                 result["reason"] = f"Could not update activity: {exc}"

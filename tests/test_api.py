@@ -278,8 +278,434 @@ class Templates(ApiTestCase):
         names = [p["placeholder"] for p in self.client.get("/api/placeholders").get_json()["placeholders"]]
         self.assertIn("distance.category", names)
         self.assertIn("counters.total", names)
+        self.assertIn("gear.name", names)
         self.assertIn("weather", names)
         self.assertNotIn("hr_zones", names)
+
+    def test_unmatched_date_placeholder_returns_empty_without_using_next_option(self):
+        import generate
+
+        activity_data = SimpleNamespace(
+            start_date_time=dt.datetime(2026, 12, 31, 5, 15))
+        config = SimpleNamespace(markers=SimpleNamespace(date={
+            "dates": [["2026-12-25", "Christmas", "Christmas description"]],
+        }))
+
+        description = generate.generate_text(
+            activity_data, ["{date.dates}", "Fallback"], config)
+
+        self.assertEqual(description, "")
+
+    def test_gear_restrictions_and_assignment_are_validated(self):
+        self.seed()
+        item = {
+            "title": "Run",
+            "description": "",
+            "gear_id": "gear-assignment",
+            "restrict": {"gear": [None, "gear-allowed"]},
+        }
+
+        created = self.post("/api/templates", item)
+
+        self.assertEqual(created.status_code, 201, created.get_json())
+        self.assertEqual(
+            self.client.get("/api/templates").get_json()["items"][0], item)
+        invalid = self.post("/api/templates", {
+            "title": "Invalid", "description": "",
+            "restrict": {"gear": [""]},
+        })
+        self.assertEqual(invalid.status_code, 422)
+
+
+class GearApi(ApiTestCase):
+    def test_gear_list_uses_configured_dreeve_session(self):
+        self.seed()
+        import activity
+
+        gears = [{"id": "gear-one", "name": "Daily shoes", "type": "imported"}]
+        with patch.object(activity, "get_gears", return_value=gears) as get_gears:
+            response = self.client.get("/api/gears")
+
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(response.get_json()["gears"], gears)
+        self.assertEqual(get_gears.call_count, 1)
+
+
+class LocationPlaceholders(ApiTestCase):
+    def test_location_placeholders_are_advertised_and_validate(self):
+        self.seed(markers={})
+
+        placeholders = {
+            item["placeholder"]
+            for item in self.client.get("/api/placeholders").get_json()["placeholders"]
+        }
+        self.assertTrue({
+            "location.city", "location.state", "location.country",
+        }.issubset(placeholders))
+
+        response = self.post("/api/templates", {
+            "title": "{location.city}",
+            "description": "{location.state}, {location.country}",
+        })
+        self.assertEqual(response.status_code, 201, response.get_json())
+
+    def test_location_data_generates_values_and_falls_back_when_missing(self):
+        import activity
+        import dreeve_api
+        import generate
+
+        def activity_response(location):
+            return SimpleNamespace(json=lambda: {
+                "name": "Morning Run",
+                "description": "",
+                "sportType": "Run",
+                "distanceInMeter": 5000,
+                "movingTimeInSeconds": 1800,
+                "elapsedTimeInSeconds": 1800,
+                "startDateLocal": "2026-12-31T07:15:00",
+                "startLatLng": None,
+                "elevationInMeter": None,
+                "averageCadence": None,
+                "averageHeartRate": None,
+                "location": location,
+            })
+
+        session = dreeve_api.ApiSession("http://dreeve.local")
+        config = SimpleNamespace()
+        with (
+            patch.object(activity, "get_gears", return_value=[]),
+            patch.object(dreeve_api, "get", return_value=activity_response({
+                "city": "Wellington",
+                "state": "Wellington Region",
+                "countryCode": "nz",
+            })),
+        ):
+            activity_data = activity.get_activity("activity-sample", session)
+
+        self.assertEqual(
+            generate.generate_text(
+                activity_data,
+                "{location.city}, {location.state}, {location.country}",
+                config,
+            ),
+            "Wellington, Wellington Region, NZ",
+        )
+
+        with (
+            patch.object(activity, "get_gears", return_value=[]),
+            patch.object(dreeve_api, "get", return_value=activity_response({
+                "city": None, "state": None, "countryCode": None,
+            })),
+        ):
+            activity_without_location = activity.get_activity(
+                "activity-sample", session)
+
+        self.assertEqual(
+            generate.generate_text(
+                activity_without_location,
+                ["City: {location.city}", "Location unavailable"],
+                config,
+            ),
+            "Location unavailable",
+        )
+
+
+class WeatherApi(unittest.TestCase):
+    def test_weather_uses_nearest_open_meteo_hour(self):
+        import activity
+
+        activity_time = dt.datetime.now(dt.timezone.utc).replace(
+            tzinfo=None, hour=7, minute=20, second=0, microsecond=0)
+        date = activity_time.date().isoformat()
+        response_data = {
+            "hourly": {
+                "time": [
+                    f"{date}T06:00", f"{date}T07:00", f"{date}T08:00",
+                ],
+                "temperature_2m": [11, 12.4, 13],
+                "apparent_temperature": [10, 10.6, 11],
+                "wind_speed_10m": [4, 6.8, 8],
+                "wind_direction_10m": [0, 45, 180],
+                "relative_humidity_2m": [80, 72, 60],
+                "surface_pressure": [1000, 1005.5, 1012],
+                "weather_code": [3, 61, 0],
+                "visibility": [10000, 2500, 50000],
+            },
+        }
+        response = SimpleNamespace(
+            raise_for_status=lambda: None,
+            json=lambda: response_data,
+        )
+
+        with patch.object(activity.rq, "get", return_value=response) as request:
+            weather = activity.get_weather(activity_time, -41.2, 174.8)
+
+        self.assertEqual(weather, activity.Weather(
+            "Slight Rain", 12, 11, 7, "NE", 72, 1006, "2.5 km",
+            temperature_value=12.4, wind_speed_value=6.8))
+        import generate
+        self.assertIn(
+            "Weather data by Open-Meteo (rounded/converted): https://open-meteo.com/",
+            generate.get_weather_text(weather),
+        )
+        request.assert_called_once()
+        self.assertEqual(request.call_args.args[0], activity.WEATHER_API_URL)
+        params = request.call_args.kwargs["params"]
+        self.assertEqual(params["latitude"], -41.2)
+        self.assertEqual(params["longitude"], 174.8)
+        self.assertEqual(params["timezone"], "auto")
+        self.assertEqual(params["forecast_days"], 1)
+        self.assertLessEqual(params["past_days"], activity.WEATHER_HISTORY_DAYS)
+        self.assertIn("visibility", params["hourly"])
+
+    def test_weather_unavailable_beyond_free_history_window(self):
+        import activity
+
+        activity_time = (
+            dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
+            - dt.timedelta(days=93))
+        with patch.object(activity.rq, "get") as request:
+            self.assertIsNone(activity.get_weather(activity_time, 0, 0))
+        request.assert_not_called()
+
+    def test_weather_request_failure_is_logged_and_optional(self):
+        import activity
+
+        with (
+            self.assertLogs(level="WARNING"),
+            patch.object(activity.rq, "get", side_effect=activity.rq.Timeout("timeout")),
+        ):
+            self.assertIsNone(activity.get_weather(
+                dt.datetime.now(dt.timezone.utc).replace(tzinfo=None), 0, 0))
+
+
+class WeatherMarkers(ApiTestCase):
+    def test_weather_ranges_and_special_placeholders_validate(self):
+        ranges = {
+            "temperature": [
+                [-100, 8, "Cold"], [8, 18, "Cool"], [18, 30, "Warm"],
+            ],
+            "wind_speed": [[0, 10, "Calm"], [10, None, "Windy"]],
+        }
+        self.seed(markers={"weather": ranges})
+
+        placeholders = {
+            item["placeholder"]
+            for item in self.client.get("/api/placeholders").get_json()["placeholders"]
+        }
+        self.assertTrue({
+            "weather.temperature", "weather.wind_speed", "weather.weather",
+            "weather.attribution", "weather.temperature_value",
+            "weather.wind_speed_value",
+        }.issubset(placeholders))
+        response = self.post("/api/templates", {
+            "title": "{weather.temperature} {weather.weather}",
+            "description": (
+                "{weather.temperature_value}°C, "
+                "{weather.wind_speed_value}mph ({weather.wind_speed})"),
+        })
+        self.assertEqual(response.status_code, 201, response.get_json())
+
+    def test_weather_marker_ranges_reject_negative_wind(self):
+        self.seed(markers={})
+
+        response = self.put("/api/markers/weather", {
+            "value": {
+                "temperature": [[-10, 0, "Cold"]],
+                "wind_speed": [[-1, 10, "Windy"]],
+            },
+        })
+
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("non-negative", response.get_json()["error"])
+
+    def test_title_only_weather_range_title_is_used_as_description_fallback(self):
+        import generate
+
+        config = SimpleNamespace(markers=SimpleNamespace(weather={
+            "temperature": [[15, 18, "Cool"]],
+        }))
+
+        self.assertEqual(
+            generate.get_numeric_text(
+                17.0, "weather.temperature", config, False),
+            "Cool",
+        )
+        self.assertEqual(
+            generate.get_numeric_text(
+                17.0, "weather.temperature", config, True),
+            "Cool",
+        )
+
+
+class WeatherPlaceholderGeneration(unittest.TestCase):
+    def test_activity_fetch_does_not_eagerly_request_weather(self):
+        import activity
+        import dreeve_api
+
+        data = {
+            "name": "Morning Run",
+            "description": "",
+            "sportType": "Run",
+            "distanceInMeter": 5000,
+            "movingTimeInSeconds": 1800,
+            "elapsedTimeInSeconds": 1800,
+            "startDateLocal": "2026-12-31T07:15:00",
+            "startLatLng": [-41.2, 174.8],
+            "elevationInMeter": None,
+            "averageCadence": None,
+            "averageHeartRate": None,
+        }
+        responses = [
+            SimpleNamespace(json=lambda: data),
+            SimpleNamespace(json=lambda: {"latLng": [[-41.2, 174.8]]}),
+        ]
+        session = dreeve_api.ApiSession("http://dreeve.local")
+
+        with (
+            patch.object(activity, "get_gears", return_value=[]),
+            patch.object(dreeve_api, "get", side_effect=responses),
+            patch.object(activity, "get_weather") as get_weather,
+        ):
+            activity_data = activity.get_activity("activity-sample", session)
+
+        self.assertIsNone(activity_data.weather)
+        self.assertFalse(activity_data.weather_loaded)
+        get_weather.assert_not_called()
+
+    def test_weather_values_condition_and_ranges_load_weather_once(self):
+        import activity
+        import generate
+
+        weather = activity.Weather(
+            "Light Rain", 18, 17, 13, "NE", 72, 1006, "2.5 km",
+            temperature_value=18.4, wind_speed_value=12.5)
+        activity_data = SimpleNamespace(
+            weather=None,
+            weather_loaded=False,
+            start_date_time=dt.datetime(2026, 12, 31, 7, 20),
+            start_lat_long=[-41.2, 174.8],
+        )
+        config = SimpleNamespace(markers=SimpleNamespace(weather={
+            "temperature": [
+                [-100, 18, "Cool"], [18, 25, "Warm", "Just right"],
+            ],
+            "wind_speed": [[0, 10, "Calm"], [10, 20, "Breezy"]],
+        }))
+
+        with patch.object(activity, "get_weather", return_value=weather) as fetch:
+            self.assertEqual(generate.get_placeholder_value(
+                activity_data, "weather.weather", config, False), "Light Rain")
+            self.assertEqual(generate.get_placeholder_value(
+                activity_data, "weather.temperature", config, False), "Warm")
+            self.assertEqual(generate.get_placeholder_value(
+                activity_data, "weather.temperature", config, True), "Just right")
+            self.assertEqual(generate.get_placeholder_value(
+                activity_data, "weather.wind_speed", config, False), "Breezy")
+            self.assertEqual(generate.get_placeholder_value(
+                activity_data, "weather.temperature_value", config, False), "18.4")
+            self.assertEqual(generate.get_placeholder_value(
+                activity_data, "weather.wind_speed_value", config, False), "12.5")
+            self.assertEqual(generate.get_placeholder_value(
+                activity_data, "weather.attribution", config, False),
+                "Weather data by Open-Meteo (rounded/converted): https://open-meteo.com/")
+            self.assertEqual(generate.get_placeholder_value(
+                activity_data, "weather", config, True),
+                generate.get_weather_text(weather))
+
+        fetch.assert_called_once_with(
+            activity_data.start_date_time, -41.2, 174.8)
+
+
+class HeartRatePlaceholderGeneration(ApiTestCase):
+    def test_hr_zones_skip_zero_duration_samples(self):
+        import generate
+
+        result = generate.get_heart_rate_text(
+            [140, 150], [0, 10],
+            {1: 100, 2: 120, 3: 140, 4: 160, 5: 180},
+        )
+
+        self.assertIn("Zone 3: 00:10 (100%)", result)
+
+    def test_hr_zones_with_no_elapsed_time_show_zero_percent(self):
+        import generate
+
+        result = generate.get_heart_rate_text(
+            [140, 150], [0, 0],
+            {1: 100, 2: 120, 3: 140, 4: 160, 5: 180},
+        )
+
+        self.assertIn("Zone 3: 00:00 (0%)", result)
+
+
+class TemplateAlternativeDiagnostics(ApiTestCase):
+    def test_unavailable_placeholder_is_logged_when_using_fallback(self):
+        import generate
+
+        activity_data = SimpleNamespace(weather=None, weather_loaded=True)
+
+        with self.assertLogs(level="WARNING") as logs:
+            result = generate.generate_text(
+                activity_data, ["Weather: {weather}", "Fallback"],
+                SimpleNamespace())
+
+        self.assertEqual(result, "Fallback")
+        self.assertIn("Placeholder {weather}", logs.output[0])
+        self.assertIn("Weather data is unavailable", logs.output[0])
+
+
+class ActivitySelector(ApiTestCase):
+    def test_activity_selector_returns_url_and_display_summary(self):
+        self.seed()
+        import activity
+
+        with patch.object(activity, "get_activity_summaries", return_value=[{
+            "id": "activity-sample",
+            "title": "Morning Run",
+            "distance_km": 5.26,
+            "start_date_time": "2026-12-31T07:15:00",
+        }]):
+            response = self.client.get("/api/activities")
+
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(response.get_json()["activities"], [{
+            "url": "http://x/activities/activity-sample",
+            "label": "Morning Run - 5.3 km - 2026-12-31T07:15:00",
+        }])
+
+    def test_activity_summaries_fetch_all_pages(self):
+        import activity
+        import dreeve_api
+
+        def page(activity_id, title, page_number, total_pages):
+            return SimpleNamespace(json=lambda: {
+                "activities": [{
+                    "id": activity_id,
+                    "name": title,
+                    "distanceInMeter": 5000,
+                    "startDateLocal": "2026-12-31T07:15:00",
+                }],
+                "pagination": {"page": page_number, "totalPages": total_pages},
+            })
+
+        with patch.object(
+            dreeve_api, "get",
+            side_effect=[
+                page("activity-one", "First", 1, 2),
+                page("activity-two", "Second", 2, 2),
+            ],
+        ) as get_page:
+            summaries = activity.get_activity_summaries(
+                dreeve_api.ApiSession("http://dreeve.local"))
+
+        self.assertEqual([item["id"] for item in summaries], [
+            "activity-one", "activity-two"])
+        self.assertEqual(get_page.call_count, 2)
+        self.assertEqual(
+            [call.args[2]["pagination[page]"] for call in get_page.call_args_list],
+            [1, 2],
+        )
 
 
 class RouteTemplates(ApiTestCase):
@@ -453,6 +879,70 @@ class SingleTemplateRun(ApiTestCase):
             "new_description": "Updated description",
         })
 
+    def test_gear_placeholder_and_assignment_apply_only_when_unassigned(self):
+        self.seed(templates=[{
+            "title": "{gear.name}",
+            "description": "",
+            "gear_id": "gear-template",
+        }])
+        import activity
+
+        unassigned = self.fake_activity()
+        unassigned.gear_name = "Trail shoes"
+        assigned = self.fake_activity()
+        assigned.gear_id = "gear-existing"
+        assigned.gear_name = "Old shoes"
+        with (
+            patch.object(
+                activity, "get_activity", side_effect=[unassigned, assigned]),
+            patch.object(activity, "update_activity") as update_activity,
+        ):
+            request = {
+                "activity_url": self.activity_url,
+                "template_type": "templates",
+                "template_index": 0,
+                "action": "run",
+            }
+            first = self.post("/api/run", request)
+            second = self.post("/api/run", request)
+
+        self.assertEqual(first.status_code, 200, first.get_json())
+        self.assertEqual(first.get_json()["proposed"]["title"], "Trail shoes")
+        self.assertEqual(second.status_code, 200, second.get_json())
+        self.assertEqual(second.get_json()["proposed"]["title"], "Old shoes")
+        self.assertEqual(
+            [call.kwargs["gear_id"] for call in update_activity.call_args_list],
+            ["gear-template", None],
+        )
+
+    def test_existing_gear_restriction_controls_template_match(self):
+        self.seed(templates=[{
+            "title": "Allowed gear",
+            "description": "",
+            "restrict": {"gear": ["gear-allowed"]},
+        }])
+        import activity
+
+        rejected = self.fake_activity()
+        rejected.gear_id = "gear-other"
+        accepted = self.fake_activity()
+        accepted.gear_id = "gear-allowed"
+        with patch.object(
+            activity, "get_activity", side_effect=[rejected, accepted],
+        ):
+            request = {
+                "activity_url": self.activity_url,
+                "template_type": "templates",
+                "template_index": 0,
+                "action": "test",
+            }
+            not_matched = self.post("/api/run", request)
+            matched = self.post("/api/run", request)
+
+        self.assertEqual(not_matched.status_code, 422)
+        self.assertEqual(matched.status_code, 200, matched.get_json())
+        self.assertEqual(matched.get_json()["proposed"]["title"], "Allowed gear")
+
     def test_batch_test_previews_unseen_activities_without_side_effects(self):
         self.seed(
             markers={"counters": {"total": 99}},
@@ -585,13 +1075,22 @@ class SingleTemplateRun(ApiTestCase):
         with patch.object(dreeve_api, "patch") as patch_activity:
             activity.update_activity(
                 "activity-sample", "New title", "New description", session)
+            activity.update_activity(
+                "activity-sample", "New title", "New description", session,
+                gear_id="gear-sample")
 
+        calls = patch_activity.call_args_list
         self.assertEqual(
-            patch_activity.call_args.args[1:3],
+            calls[0].args[1:3],
             (
                 "/api/v1/activities/activity-sample",
                 {"name": "New title", "description": "New description"},
             ),
+        )
+        self.assertEqual(
+            calls[1].args[2],
+            {"name": "New title", "description": "New description",
+             "gearId": "gear-sample"},
         )
 
 

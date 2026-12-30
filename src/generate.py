@@ -130,6 +130,8 @@ def passes_restriction(
             for lower, upper in intervals
         ):
             return False
+    if restriction.gear and activity_.gear_id not in restriction.gear:
+        return False
     if restriction.start_time:
         if isinstance(restriction.start_time[0], list):
             start_time_intervals = restriction.start_time
@@ -189,6 +191,7 @@ def get_interval_text(
     # [texts] - list of lists of texts.
     in_range_texts_list = []
     else_texts_list = []
+    matched_range = False
     metric, key = placeholder.split(".")
     intervals = getattr(config.markers, metric)[key]
     for interval in intervals:
@@ -204,18 +207,25 @@ def get_interval_text(
         if lower is None and upper is None:
             text_list = else_texts_list
         elif value is not None and bounds_function(lower, upper, value):
+            matched_range = True
             text_list = in_range_texts_list
         else:
             continue
         if is_description and descriptions:
             text_list.append(descriptions)
+        elif is_description and metric == "weather" and titles:
+            text_list.append(titles)
         elif not is_description and titles:
             text_list.append(titles)
     if in_range_texts_list:
         return random.choice(random.choice(in_range_texts_list))
     elif else_texts_list:
         return random.choice(random.choice(else_texts_list))
-    raise RuntimeError
+    if matched_range:
+        text_type = "description" if is_description else "title"
+        raise RuntimeError(
+            f"Matching range for {placeholder} has no {text_type}.")
+    raise RuntimeError(f"No configured range matches {placeholder}.")
 
 
 def get_numeric_text(
@@ -305,7 +315,7 @@ def get_date_text(
         return random.choice(random.choice(valid_texts_list))
     if else_texts_list:
         return random.choice(random.choice(else_texts_list))
-    raise RuntimeError
+    return ""
 
 
 def get_heart_rate_text(
@@ -314,12 +324,14 @@ def get_heart_rate_text(
 ) -> str:
     """Returns heart rate zones text outlining time spent in HR Zones 1-5."""
     zone_times = dict.fromkeys(heart_rate_zones, 0)
-    total_time = time_stream[-1]
+    total_time = time_stream[-1] if time_stream else 0
     heart_rate_zones = dict(
         sorted(heart_rate_zones.items(), key=lambda item: item[0],
             reverse=True))
     for i in range(len(heart_rate_stream)):
         duration = time_stream[i] - (0 if i == 0 else time_stream[i-1])
+        if duration <= 0:
+            continue
         heart_rate = heart_rate_stream[i]
         previous_heart_rate = heart_rate if i == 0 else heart_rate_stream[i-1]
         # Treat heart rate change as linear - straight line increase/decrease.
@@ -351,7 +363,7 @@ def get_heart_rate_text(
         duration = (
             seconds_to_mmss(seconds) if seconds < 3600
             else seconds_to_hhmmss(seconds))
-        percentage = seconds / total_time * 100
+        percentage = seconds / total_time * 100 if total_time > 0 else 0
         lines.append(f"Zone {zone}: {duration} ({percentage:.0f}%)")
     return "\n".join(lines)
 
@@ -365,7 +377,21 @@ def get_weather_text(weather: activity.Weather) -> str:
         f"Wind: {weather.wind_speed}mph (from {weather.wind_direction})",
         f"Humidity: {weather.humidity}%",
         f"Pressure: {weather.pressure}mb",
-        f"Visibility: {weather.visibility}"))
+        f"Visibility: {weather.visibility}",
+        "Weather data by Open-Meteo (rounded/converted): https://open-meteo.com/"))
+
+
+def get_activity_weather(
+    activity_: activity.Activity,
+) -> activity.Weather | None:
+    """Fetches weather once, only when a template requests weather data."""
+    if not activity_.weather_loaded:
+        if activity_.weather is None and activity_.start_lat_long is not None:
+            activity_.weather = activity.get_weather(
+                activity_.start_date_time, *activity_.start_lat_long)
+        activity_.weather_loaded = True
+    return activity_.weather
+
 
 def get_counter_text(
     placeholder: str,
@@ -402,16 +428,56 @@ def get_placeholder_value(
     """
     metric = placeholder.split(".")[0] # metric.key - extract metric
     match metric:
+        case "gear":
+            if placeholder == configure.GEAR_NAME_PLACEHOLDER:
+                if activity_.gear_name is None:
+                    raise RuntimeError
+                return activity_.gear_name
+            raise RuntimeError
+        case "location":
+            location_values = {
+                "location.city": activity_.location_city,
+                "location.state": activity_.location_state,
+                "location.country": activity_.location_country,
+            }
+            value = location_values.get(placeholder)
+            if value is None:
+                raise RuntimeError
+            return value
         case configure.HR_ZONES_PLACEHOLDER:
             if activity_.heart_rate_stream is None:
-                raise RuntimeError
+                raise RuntimeError("Heart-rate data is unavailable.")
             return get_heart_rate_text(
                 activity_.heart_rate_stream, activity_.time_stream,
                 config.heart_rate_zones)
-        case configure.WEATHER_PLACEHOLDER:
-            if activity_.weather is None:
+        case "weather":
+            weather = get_activity_weather(activity_)
+            if weather is None:
+                raise RuntimeError("Weather data is unavailable.")
+            if placeholder == configure.WEATHER_PLACEHOLDER:
+                return get_weather_text(weather)
+            if placeholder == configure.WEATHER_CONDITION_PLACEHOLDER:
+                return weather.weather_type
+            if placeholder == configure.WEATHER_ATTRIBUTION_PLACEHOLDER:
+                return (
+                    "Weather data by Open-Meteo (rounded/converted): "
+                    "https://open-meteo.com/")
+            if placeholder == configure.WEATHER_TEMPERATURE_VALUE_PLACEHOLDER:
+                if weather.temperature_value is None:
+                    raise RuntimeError
+                return f"{weather.temperature_value:g}"
+            if placeholder == configure.WEATHER_WIND_SPEED_VALUE_PLACEHOLDER:
+                if weather.wind_speed_value is None:
+                    raise RuntimeError
+                return f"{weather.wind_speed_value:g}"
+            range_values = {
+                "weather.temperature": weather.temperature_value,
+                "weather.wind_speed": weather.wind_speed_value,
+            }
+            if placeholder not in range_values:
                 raise RuntimeError
-            return get_weather_text(activity_.weather)
+            return get_numeric_text(
+                range_values[placeholder], placeholder, config, is_description)
         case "start_time":
             return get_start_time_text(
                 activity_.start_date_time.time(), placeholder,
@@ -475,9 +541,14 @@ def format_placeholder_string(
         opening_curly_bracket_streak = False
         if placeholder_string[i] == "}" and start_i is not None:
             placeholder = placeholder_string[start_i:i]
-            placeholder_value = get_placeholder_value(
-                activity_, placeholder, config, is_description, counter_values,
-                counter_cache)
+            try:
+                placeholder_value = get_placeholder_value(
+                    activity_, placeholder, config, is_description,
+                    counter_values, counter_cache)
+            except RuntimeError as error:
+                detail = str(error) or "cannot be resolved for this activity."
+                raise RuntimeError(
+                    f"Placeholder {{{placeholder}}}: {detail}") from error
             result.append(placeholder_value)
             start_i = None
             continue
@@ -501,11 +572,18 @@ def generate_text(
         placeholder_strings = [placeholder_strings]
     if counter_cache is None:
         counter_cache = {}
-    for placeholder_string in placeholder_strings:
-        with suppress(RuntimeError):
+    last_error = None
+    for index, placeholder_string in enumerate(placeholder_strings, start=1):
+        try:
             return format_placeholder_string(
                 activity_, placeholder_string, config, is_description,
                 counter_values, counter_cache)
+        except RuntimeError as error:
+            last_error = error
+            logging.warning(
+                "Skipping template alternative %s: %s", index, error)
+    if last_error is not None:
+        raise RuntimeError(str(last_error)) from last_error
     raise RuntimeError
 
 
@@ -540,14 +618,14 @@ def generate_for_template(
     return title, description
 
 
-def generate_title_and_description(
+def generate_title_description_and_template(
     activity_: activity.Activity, config: configure.Config,
     counter_values: dict[str, int] | None = None,
-) -> tuple[str, str]:
+) -> tuple[str, str, configure.Template | configure.RouteTemplate]:
     """
     Given an activity and the config info, a title and description is generated
     using a suitable template if possible. If a title and description cannot
-    be generated, an error is raised.
+    be generated, an error is raised. Returns the template that generated it.
     """
     route_templates = sorted(
                     config.route_templates or [], key=priority_key)
@@ -589,7 +667,7 @@ def generate_title_and_description(
                         activity_, route_template.description, config, True,
                         counter_values,
                         counter_cache=counter_cache)
-                    return title, description
+                    return title, description, route_template
     templates = sorted(config.templates or [], key=priority_key)
     counter_cache = {}
     for template in templates:
@@ -606,7 +684,17 @@ def generate_title_and_description(
             description = generate_text(
                 activity_, template.description, config, True, counter_values,
                 counter_cache=counter_cache)
-            return title, description
+            return title, description, template
     logging.warning(
         f"No suitable template found for activity {activity_.id}, skipping...")
     raise RuntimeError
+
+
+def generate_title_and_description(
+    activity_: activity.Activity, config: configure.Config,
+    counter_values: dict[str, int] | None = None,
+) -> tuple[str, str]:
+    """Generate an activity title and description using the first matching template."""
+    title, description, _ = generate_title_description_and_template(
+        activity_, config, counter_values)
+    return title, description

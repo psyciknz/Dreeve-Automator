@@ -2,6 +2,8 @@
 
 (async function () {
   const activityUrl = $("#activity-url");
+  const activityOptions = $("#activity-options");
+  const activityListStatus = $("#activity-list-status");
   const errorBox = $("#run-error");
   const batchTestButton = $("#batch-test");
   const batchRunButton = $("#batch-run");
@@ -19,7 +21,7 @@
         el("dt", {}, "Current title"), el("dd", {}, display(result.current.title)),
         el("dt", {}, "Current description"), el("dd", {}, display(result.current.description)),
         el("dt", {}, "New title"), el("dd", {}, result.proposed.title),
-        el("dt", {}, "New description"), el("dd", {}, result.proposed.description)));
+        el("dt", {}, "New description"), el("dd", {}, display(result.proposed.description))));
   }
 
   function batchResultView(result) {
@@ -130,9 +132,26 @@
     ]));
   }
 
+  async function loadActivityOptions() {
+    try {
+      const { activities } = await api("GET", "/api/activities");
+      activityOptions.replaceChildren(...activities.map((item) =>
+        el("option", { value: item.url, label: item.label })));
+      activityListStatus.className = "muted";
+      activityListStatus.textContent = activities.length
+        ? `${activities.length} activities available.`
+        : "Dreeve returned no activities; you can still enter a URL manually.";
+    } catch (err) {
+      activityListStatus.className = "form-error";
+      activityListStatus.textContent =
+        `Could not load activities: ${err.message}. You can still enter a URL manually.`;
+    }
+  }
+
   batchTestButton.addEventListener("click", () => processBatch("test"));
   batchRunButton.addEventListener("click", () => processBatch("run"));
 
+  loadActivityOptions();
   try {
     await Promise.all([
       loadCollection("route_templates", $("#route-templates")),
