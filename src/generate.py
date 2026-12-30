@@ -307,7 +307,7 @@ def get_date_text(
         return random.choice(random.choice(valid_texts_list))
     if else_texts_list:
         return random.choice(random.choice(else_texts_list))
-    raise RuntimeError
+    return ""
 
 
 def get_heart_rate_text(

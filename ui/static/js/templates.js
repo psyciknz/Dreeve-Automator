@@ -20,6 +20,7 @@
   let routeMap = null;
   let meta = null;
   let gearCache = null;
+  let gearLoadError = null;
 
   // ---- small editor widgets --------------------------------------------
   function stringList(container, values, multiline) {
@@ -89,21 +90,52 @@
 
   async function renderChips() {
     const { placeholders } = await api("GET", "/api/placeholders");
-    $("#chips").replaceChildren(...placeholders.map((p) =>
-      el("button", {
+    $("#chips").replaceChildren(...placeholders.map((p) => {
+      const chip = el("button", {
         type: "button", class: "chip" + (p.group === "special" ? " special" : ""),
         title: p.group, onclick: () => insertPlaceholder("{" + p.placeholder + "}"),
-      }, p.placeholder)));
+      }, p.placeholder);
+      if (p.placeholder !== "gear.name") return chip;
+      return el("span", { class: "gear-placeholder-chip" },
+        chip,
+        el("button", {
+          type: "button",
+          class: "chip special",
+          title: "Show Dreeve gear names and IDs",
+          "aria-label": "Show Dreeve gear names and IDs",
+          onclick: showGearReference,
+        }, "?"));
+    }));
+  }
+
+  function showGearReference() {
+    const dialog = $("#gear-reference-dialog");
+    const list = $("#gear-reference-list");
+    if (gearLoadError) {
+      list.replaceChildren(el("p", { class: "muted" },
+        "Could not load gear from Dreeve: " + gearLoadError));
+    } else if (!gearCache?.length) {
+      list.replaceChildren(el("p", { class: "muted" },
+        "Dreeve returned no gear."));
+    } else {
+      list.replaceChildren(...gearCache.map((gear) =>
+        el("div", { class: "gear-reference-row" },
+          el("span", {}, gear.name + (gear.isRetired ? " (retired)" : "")),
+          el("code", {}, gear.id))));
+    }
+    dialog.showModal();
   }
 
   async function renderGearControls(item) {
     let loadError = null;
-    if (gearCache === null) {
+    if (gearCache === null || gearLoadError) {
       try {
         const { gears } = await api("GET", "/api/gears");
         gearCache = gears;
+        gearLoadError = null;
       } catch (err) {
         gearCache = [];
+        gearLoadError = err.message;
         loadError = err;
       }
     }

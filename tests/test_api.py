@@ -282,6 +282,20 @@ class Templates(ApiTestCase):
         self.assertIn("weather", names)
         self.assertNotIn("hr_zones", names)
 
+    def test_unmatched_date_placeholder_returns_empty_without_using_next_option(self):
+        import generate
+
+        activity_data = SimpleNamespace(
+            start_date_time=dt.datetime(2026, 12, 31, 5, 15))
+        config = SimpleNamespace(markers=SimpleNamespace(date={
+            "dates": [["2026-12-25", "Christmas", "Christmas description"]],
+        }))
+
+        description = generate.generate_text(
+            activity_data, ["{date.dates}", "Fallback"], config)
+
+        self.assertEqual(description, "")
+
     def test_gear_restrictions_and_assignment_are_validated(self):
         self.seed()
         item = {
@@ -315,6 +329,59 @@ class GearApi(ApiTestCase):
         self.assertEqual(response.status_code, 200, response.get_json())
         self.assertEqual(response.get_json()["gears"], gears)
         self.assertEqual(get_gears.call_count, 1)
+
+
+class ActivitySelector(ApiTestCase):
+    def test_activity_selector_returns_url_and_display_summary(self):
+        self.seed()
+        import activity
+
+        with patch.object(activity, "get_activity_summaries", return_value=[{
+            "id": "activity-sample",
+            "title": "Morning Run",
+            "distance_km": 5.26,
+            "start_date_time": "2026-12-31T07:15:00",
+        }]):
+            response = self.client.get("/api/activities")
+
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(response.get_json()["activities"], [{
+            "url": "http://x/activities/activity-sample",
+            "label": "Morning Run - 5.3 km - 2026-12-31T07:15:00",
+        }])
+
+    def test_activity_summaries_fetch_all_pages(self):
+        import activity
+        import dreeve_api
+
+        def page(activity_id, title, page_number, total_pages):
+            return SimpleNamespace(json=lambda: {
+                "activities": [{
+                    "id": activity_id,
+                    "name": title,
+                    "distanceInMeter": 5000,
+                    "startDateLocal": "2026-12-31T07:15:00",
+                }],
+                "pagination": {"page": page_number, "totalPages": total_pages},
+            })
+
+        with patch.object(
+            dreeve_api, "get",
+            side_effect=[
+                page("activity-one", "First", 1, 2),
+                page("activity-two", "Second", 2, 2),
+            ],
+        ) as get_page:
+            summaries = activity.get_activity_summaries(
+                dreeve_api.ApiSession("http://dreeve.local"))
+
+        self.assertEqual([item["id"] for item in summaries], [
+            "activity-one", "activity-two"])
+        self.assertEqual(get_page.call_count, 2)
+        self.assertEqual(
+            [call.args[2]["pagination[page]"] for call in get_page.call_args_list],
+            [1, 2],
+        )
 
 
 class RouteTemplates(ApiTestCase):

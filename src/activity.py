@@ -20,6 +20,7 @@ GET_GEARS_URL = "/api/v1/gear"
 PATCH_ACTIVITY_URL = "/api/v1/activities/{id}"
 # Maximum number of recent activities to scan.
 RECENT_ACTIVITIES_COUNT = 5
+ACTIVITY_LIST_PAGE_SIZE = 100
 # Approximate maximum seen activities to store (may be slightly more).
 # This is to prevent the file becoming big over time.
 # Recording this many activities as processed is fine because
@@ -166,6 +167,47 @@ def get_gears(session: dreeve_api.ApiSession) -> list[dict]:
     ):
         raise RuntimeError("Dreeve returned an invalid gear entry.")
     return gears
+
+
+def get_activity_summaries(session: dreeve_api.ApiSession) -> list[dict]:
+    """Fetches all activity summaries for the individual-template selector."""
+    summaries = []
+    page = 1
+    while True:
+        params = {
+            "pagination[size]": ACTIVITY_LIST_PAGE_SIZE,
+            "pagination[page]": page,
+        }
+        data = dreeve_api.get(
+            session, GET_ACTIVITIES_URL, params,
+            dreeve_api.is_status_200).json()
+        if not isinstance(data, dict):
+            raise RuntimeError("Dreeve returned an invalid activity list.")
+        activities = data.get("activities")
+        pagination = data.get("pagination")
+        if not isinstance(activities, list) or not isinstance(pagination, dict):
+            raise RuntimeError("Dreeve returned an invalid activity list.")
+        total_pages = pagination.get("totalPages")
+        if type(total_pages) is not int or total_pages < 0:
+            raise RuntimeError("Dreeve returned invalid activity pagination.")
+        for item in activities:
+            if (
+                not isinstance(item, dict)
+                or not isinstance(item.get(dreeve_api.ACTIVITY_ID_KEY), str)
+                or not isinstance(item.get(dreeve_api.ACTIVITY_NAME_KEY), str)
+                or not isinstance(item.get(dreeve_api.ACTIVITY_DISTANCE_KEY), (int, float))
+                or not isinstance(item.get(dreeve_api.ACTIVITY_START_DATE_LOCAL_KEY), str)
+            ):
+                raise RuntimeError("Dreeve returned an invalid activity summary.")
+            summaries.append({
+                "id": item[dreeve_api.ACTIVITY_ID_KEY],
+                "title": item[dreeve_api.ACTIVITY_NAME_KEY],
+                "distance_km": item[dreeve_api.ACTIVITY_DISTANCE_KEY] / 1000,
+                "start_date_time": item[dreeve_api.ACTIVITY_START_DATE_LOCAL_KEY],
+            })
+        if page >= total_pages:
+            return summaries
+        page += 1
 
 
 def get_activity(

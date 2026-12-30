@@ -39,6 +39,7 @@ The input is non-trivial, and it is significantly simpler to rely on an example 
         - The second sub-array matches all runs that started on 29th February regardless of year.
         - The third sub-array matches all runs that started on the 1st day of any month.
         - The fourth sub-array contains null for the date meaning it is a fallback. In this case, both the title and description strings are empty as there is nothing significant to mention.
+        - If no date record matches and there is no fallback record, `{date.dates}` expands to an empty string instead of making that template alternative fail.
     - `elevation` - the **total elevation** of the activity in **metres**. Works in the same way as the other numeric metrics.
     - `elevation_per_km` - the **mean elevation per kilometre** in **metres**, better when gauging the overall hilliness of the run rather than blindly considering the total elevation. Works in the same way as the other numeric metrics.
     - `cadence` - the number of **steps taken per minute** during the run. Works in the same way as other numeric metrics.

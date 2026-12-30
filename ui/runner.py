@@ -52,6 +52,33 @@ def list_gears(data: dict) -> list[dict]:
         raise DreeveApiError(f"Could not fetch gear: {exc}") from exc
 
 
+def get_activities_for_selector(data: dict) -> list[dict]:
+    """Fetch all activities and format editable selector options."""
+    url = data.get("dreeve_url")
+    api_key = data.get("dreeve_api_key")
+    if not isinstance(url, str) or not url.strip():
+        raise ConfigInvalid("Set the Dreeve URL before loading activities.")
+    if not isinstance(api_key, str) or not api_key.strip():
+        raise ConfigInvalid("Set the Dreeve API key before loading activities.")
+
+    import activity
+    import dreeve_api
+
+    session = dreeve_api.create_session(url, api_key)
+    try:
+        summaries = activity.get_activity_summaries(session)
+    except (requests.RequestException, RuntimeError) as exc:
+        raise DreeveApiError(f"Could not fetch activities: {exc}") from exc
+
+    base_url = url.rstrip("/")
+    return [{
+        "url": f"{base_url}/activities/{summary['id']}",
+        "label": (
+            f"{summary['title']} - {summary['distance_km']:.1f} km - "
+            f"{summary['start_date_time']}")
+    } for summary in summaries]
+
+
 def run_template(
     data: dict,
     activity_url: str,
